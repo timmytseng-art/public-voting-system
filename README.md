@@ -121,3 +121,33 @@ src/
 4. 找到該使用者的文件(文件 ID 就是上面取得的 userId)
 5. 編輯該文件,將 `isAdmin` 欄位設為 `true`(布林值,不是字串)
 6. 該使用者重新整理頁面後即可看到系統設置裡的「權限管理」與「組織管理員推派」分頁
+
+
+## 編譯 Android APK(用 GitHub Actions,不需安裝 Android Studio)
+
+這個專案已經設定好 `.github/workflows/build-apk.yml`,推送到 `main` 分支會自動：
+1. 建置網頁版(供手機 App 使用的相對路徑版本)
+2. 自動產生 Android 原生專案外殼(Capacitor)
+3. 編譯出 Android APK(debug 版,可直接安裝測試)
+
+### 如何下載編譯好的 APK
+
+1. 推送程式碼到 GitHub 的 `main` 分支後,到 repo 的 **Actions** 頁籤
+2. 找到名稱為「**Build Android APK**」的 workflow run
+3. 等待約 5-10 分鐘(第一次執行較久,因為要下載 Android SDK 等工具)
+4. 執行成功後(綠色勾勾),點擊進入該次 run
+5. 往下滑到「**Artifacts**」區塊,會看到一個叫 `app-debug-apk` 的項目
+6. 點擊下載,解壓縮後就是 `app-debug.apk` 檔案
+
+### 如何安裝到手機
+
+1. 把下載的 `app-debug.apk` 傳到您的 Android 手機（可用 Google Drive、Email、USB 傳輸等方式）
+2. 在手機上點擊這個 APK 檔案
+3. 第一次安裝時,Android 會詢問是否允許「安裝不明來源的應用程式」—— 允許即可（這是正常流程，因為這個 APK 沒有上架 Google Play）
+4. 安裝完成後,桌面上會出現「大眾投票表決系統」圖示，點擊開啟即可使用
+
+### 重要提醒
+
+- 這是 **debug 版** APK，適合測試使用。如果未來要正式發佈到 Google Play 上架，需要額外簽署正式金鑰（release keystore），屆時我可以再協助設定。
+- 每次您修改程式碼並推送到 `main` 分支，都會自動重新編譯出新的 APK，不需要手動操作。
+- 第一次執行 workflow 時，它會自動幫您產生 `android/` 資料夾（原生專案骨架）並提交保留在 repo 中，之後的編譯會更快。
