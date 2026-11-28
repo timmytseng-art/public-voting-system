@@ -1,0 +1,123 @@
+# 大眾投票表決系統
+
+公共議題投票與討論平台 — 獨立執行版本(React + TypeScript + Vite + Firebase)。
+
+## 功能
+
+- 匿名/訪客登入,記住上次登入的個人資料(匿名/年齡/職業/地區)
+- 發起投票:開放或僅成員可見,最多 5 個自訂項目,每項可投同意/反對
+- 社區組織:依縣市/區建立或加入,組織討論區(議題最長保留一個月自動刪除)
+- 七嘴八舌:民生/教育/消費/政治/其它議題討論,依熱度排序,回覆可按讚/倒讚
+- 系統設置:個人資訊變更、管理員權限管理、組織管理員推派
+
+## 技術棧
+
+- React 18 + TypeScript
+- Vite(建置工具)
+- Firebase Firestore(資料儲存)+ Firebase Authentication(匿名登入)
+
+## 本機開發
+
+```bash
+npm install
+npm run dev
+```
+
+## 設定 Firebase
+
+在開始之前,請先完成 Firebase 專案設定(詳見下方「Firebase 設定步驟」),
+然後把 `src/firebase.ts` 裡的 `firebaseConfig` 換成您自己的專案金鑰。
+
+## 部署到 GitHub Pages
+
+1. 把 `vite.config.ts` 裡的 `base` 改成您的 repo 名稱,例如:
+   ```ts
+   base: '/your-repo-name/',
+   ```
+2. 推送到 GitHub 的 `main` 分支,`.github/workflows/deploy.yml` 會自動建置並部署
+3. 到 repo 的 Settings > Pages,將 Source 設為 "GitHub Actions"
+
+或手動部署:
+```bash
+npm run deploy
+```
+
+## Firebase 設定步驟
+
+### 1. 建立 Firebase 專案
+1. 前往 https://console.firebase.google.com
+2. 點擊「新增專案」,輸入專案名稱(例如 `public-voting-system`)
+3. 不需要啟用 Google Analytics(可跳過)
+4. 建立完成後進入專案主控台
+
+### 2. 啟用 Firestore Database
+1. 左側選單選擇「Firestore Database」
+2. 點擊「建立資料庫」
+3. 選擇地區(建議選擇離用戶最近的,如 `asia-east1` 台灣)
+4. 安全規則先選擇「測試模式」(之後再依下方規則調整)
+
+### 3. 啟用 Authentication(匿名登入)
+1. 左側選單選擇「Authentication」
+2. 點擊「開始使用」
+3. 在「Sign-in method」頁籤,啟用「匿名」(Anonymous)
+
+### 4. 取得 Web App 設定金鑰
+1. 點擊專案設定(齒輪圖示) > 「專案設定」
+2. 往下滑到「您的應用程式」,點擊 Web 圖示(</>）新增應用程式
+3. 輸入應用程式名稱,完成後會顯示 `firebaseConfig` 物件
+4. 複製這組設定,貼到 `src/firebase.ts` 取代範本中的 `YOUR_API_KEY` 等欄位
+
+### 5. 設定 Firestore 安全規則(正式上線前必做)
+到 Firestore Database > 規則,貼上以下規則(允許任何已登入的使用者,包含匿名登入,讀寫資料):
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+```
+
+這組規則代表:只要是有效的 Firebase 使用者(含匿名登入)都能讀寫全部資料。
+這對公開投票平台是合理的起點,但注意這代表任何人都能竄改任何資料。
+若要加強管理員權限控管,需要搭配 Firebase Custom Claims,之後可以再討論進階規則設計。
+
+## 專案結構
+
+```
+src/
+├── firebase.ts          # Firebase 初始化與匿名登入
+├── storage.ts            # 資料存取層(Firestore CRUD)
+├── types.ts               # 共用型別定義
+├── App.tsx                # 主程式殼與路由邏輯
+├── LoginScreen.tsx         # 登入/個人資料
+├── NavBar.tsx               # 導覽列
+├── HomeScreen.tsx            # 主頁
+├── CreateVoteScreen.tsx        # 發起投票
+├── VoteListScreen.tsx           # 投票列表(進行中/已結束)
+├── VoteDetailScreen.tsx          # 投票詳情頁
+├── OrganizationScreen.tsx         # 社區組織列表
+├── OrgDetailScreen.tsx             # 組織詳情與討論區列表
+├── OrgThreadDetail.tsx              # 組織討論詳情
+├── ChatterListScreen.tsx             # 七嘴八舌分類與列表
+├── ChatterDetailScreen.tsx            # 七嘴八舌議題詳情
+├── ChatterReplyList.tsx                # 回覆列表元件
+├── AdminScreen.tsx                      # 系統設置
+└── PersonalInfoTab.tsx                   # 個人資訊設定分頁
+```
+
+## 設定超級管理員
+
+由於採匿名登入,無法透過 Email 辨識管理員身份。請依照以下步驟手動指定:
+
+1. 讓目標使用者先登入一次系統(建立個人資料)
+2. 在系統設置畫面,目前個人資料頁會顯示使用者的匿名 ID(格式如 `u_xxxxxxxx`)
+   — 若畫面沒有顯示,可以到瀏覽器開發者工具的 Console 輸入
+   `localStorage.getItem('voting-app-user-id')` 取得
+3. 到 Firebase Console > Firestore Database,找到 `user-profile` collection
+4. 找到該使用者的文件(文件 ID 就是上面取得的 userId)
+5. 編輯該文件,將 `isAdmin` 欄位設為 `true`(布林值,不是字串)
+6. 該使用者重新整理頁面後即可看到系統設置裡的「權限管理」與「組織管理員推派」分頁
