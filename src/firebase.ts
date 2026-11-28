@@ -7,6 +7,7 @@ import {
     onAuthStateChanged,
     GoogleAuthProvider,
     signInWithRedirect,
+    signInWithPopup,
     getRedirectResult,
     signOut,
     type User,
@@ -46,12 +47,12 @@ onAuthStateChanged(auth, (user) => {
 });
 
 // ---------- Google sign-in (required for voting + organizations) ----------
-// Uses a full-page redirect (signInWithRedirect) instead of a popup.
-// Popups rely on sessionStorage/cross-window messaging that mobile browsers
-// (especially with tracking protection or storage partitioning) frequently
-// break, producing "missing initial state" errors. Redirect sign-in is
-// Firebase's recommended approach for mobile web and works consistently
-// across desktop and mobile.
+// Strategy: try signInWithPopup first (resolves immediately, no page
+// reload, works reliably on desktop browsers). If the popup is blocked or
+// fails for a reason consistent with a restrictive mobile/webview
+// environment, fall back to signInWithRedirect (Firebase's recommended
+// approach for mobile web, but requires a page reload + consuming the
+// result on the next load via consumeGoogleRedirectResult).
 
 export interface GoogleIdentity {
     uid: string;
@@ -73,12 +74,35 @@ export function getGoogleIdentity(): GoogleIdentity | null {
     };
 }
 
-// Kicks off the redirect — the browser navigates away to Google's sign-in
-// page and back, so this never resolves with a result in the same page
-// load. Call consumeGoogleRedirectResult() on app startup to pick up the
-// result after the browser returns.
-export async function signInWithGoogle(): Promise<void> {
-    await signInWithRedirect(auth, googleProvider);
+const POPUP_FALLBACK_ERROR_CODES = new Set([
+    'auth/popup-blocked',
+    'auth/popup-closed-by-user',
+    'auth/cancelled-popup-request',
+    'auth/operation-not-supported-in-this-environment',
+]);
+
+// Returns the identity directly when the popup path succeeds (the common
+// case). Returns null when it instead had to fall back to a full-page
+// redirect — in that case the browser is already navigating away, so the
+// caller should just show a loading state; consumeGoogleRedirectResult()
+// picks up the result after the browser returns.
+export async function signInWithGoogle(): Promise<GoogleIdentity | null> {
+    try {
+        const result = await signInWithPopup(auth, googleProvider);
+        const user = result.user;
+        return {
+            uid: user.uid,
+            displayNameHint: user.displayName || '',
+            email: user.email,
+        };
+    } catch (err: any) {
+        const code = err?.code as string | undefined;
+        if (code && POPUP_FALLBACK_ERROR_CODES.has(code)) {
+            await signInWithRedirect(auth, googleProvider);
+            return null; // page is navigating away
+        }
+        throw err;
+    }
 }
 
 // Call once on app startup (before rendering depends on auth state) to
@@ -86,19 +110,14 @@ export async function signInWithGoogle(): Promise<void> {
 // Returns the identity if a redirect sign-in just completed, or null if
 // this load wasn't a return from a redirect.
 export async function consumeGoogleRedirectResult(): Promise<GoogleIdentity | null> {
-    try {
-        const result = await getRedirectResult(auth);
-        if (!result) return null;
-        const user = result.user;
-        return {
-            uid: user.uid,
-            displayNameHint: user.displayName || '',
-            email: user.email,
-        };
-    } catch (err) {
-        console.error('Google redirect sign-in failed', err);
-        return null;
-    }
+    const result = await getRedirectResult(auth);
+    if (!result) return null;
+    const user = result.user;
+    return {
+        uid: user.uid,
+        displayNameHint: user.displayName || '',
+        email: user.email,
+    };
 }
 
 export async function signOutGoogle(): Promise<void> {
