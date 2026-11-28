@@ -16,8 +16,6 @@ export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 
-// Ensure every visitor has a Firebase anonymous auth session before any
-// Firestore read/write — needed so security rules can check request.auth.
 let readyResolve: () => void;
 export const authReady: Promise<void> = new Promise((resolve) => {
     readyResolve = resolve;
