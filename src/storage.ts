@@ -72,6 +72,17 @@ export async function loadProfile(userId: string): Promise<UserProfile | null> {
     return snap.exists() ? (snap.data() as UserProfile) : null;
 }
 
+// Look up an existing profile by its bound Google account uid, so the same
+// Google account always resumes the same anonymous handle instead of being
+// able to spin up a fresh identity on a different browser/device.
+export async function loadProfileByGoogleUid(googleUid: string): Promise<UserProfile | null> {
+    await ready();
+    const q = query(collection(db, COLLECTIONS.PROFILE), where('googleUid', '==', googleUid));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs[0].data() as UserProfile;
+}
+
 // ---------- Votes ----------
 
 export async function saveVoteTopic(topic: VoteTopic): Promise<void> {
@@ -181,6 +192,7 @@ export interface ModerationRecord {
     userId: string;
     displayName: string;
     isSuspended: boolean;
+    restrictedUntil?: number | null; // epoch ms; null = indefinite
     reason?: string;
     updatedAt: number;
 }

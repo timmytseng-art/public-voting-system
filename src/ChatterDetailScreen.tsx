@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import type { ChatterReply, ChatterTopic, UserProfile } from './types';
 import { listChatterReplies, saveChatterReply, saveChatterTopic, describeError } from './storage';
+import { isCurrentlyRestricted } from './permissions';
 import { ErrorBanner } from './Common';
 import { ChatterReplyList, ThumbIcon } from './ChatterReplyList';
+import { AdSlot } from './AdSlot';
 
 function formatDate(ts: number): string {
     const d = new Date(ts);
@@ -52,7 +54,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
     };
 
     const handleReactTopic = async (kind: 'like' | 'dislike') => {
-        if (profile.isSuspended) {
+        if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法進行此操作。');
             return;
         }
@@ -73,7 +75,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
     };
 
     const handleReply = async () => {
-        if (profile.isSuspended) {
+        if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法回覆。');
             return;
         }
@@ -103,7 +105,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
     };
 
     const handleReact = async (reply: ChatterReply, kind: 'like' | 'dislike') => {
-        if (profile.isSuspended) {
+        if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法進行此操作。');
             return;
         }
@@ -187,7 +189,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
 
             <ChatterReplyList replies={replies} loading={loading} currentUserId={profile.userId} onReact={handleReact} />
 
-            {!profile.isSuspended && !isEnded && (
+            {!isCurrentlyRestricted(profile) && !isEnded && (
                 <div style={styles.composeBox}>
                     <textarea
                         style={styles.textarea}
@@ -202,6 +204,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
                 </div>
             )}
             {isEnded && <div style={styles.hintBox}>此議題已結束,無法再回覆。</div>}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };

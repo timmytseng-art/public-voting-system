@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { OrgReply, OrgThread, UserProfile } from './types';
 import { listOrgReplies, saveOrgReply, describeError } from './storage';
+import { isCurrentlyRestricted } from './permissions';
+import { AdSlot } from './AdSlot';
 import { EmptyState, ErrorBanner, LoadingState } from './Common';
 
 function formatDate(ts: number): string {
@@ -40,7 +42,7 @@ export const OrgThreadDetail: React.FC<{
     }, [thread.id]);
 
     const handleReply = async () => {
-        if (profile.isSuspended) {
+        if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法發言。');
             return;
         }
@@ -103,7 +105,7 @@ export const OrgThreadDetail: React.FC<{
                 </div>
             )}
 
-            {!profile.isSuspended && (
+            {!isCurrentlyRestricted(profile) && (
                 <div style={styles.composeBox}>
                     <textarea
                         style={styles.textarea}
@@ -117,6 +119,7 @@ export const OrgThreadDetail: React.FC<{
                     </button>
                 </div>
             )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };

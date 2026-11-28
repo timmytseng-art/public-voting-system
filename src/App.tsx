@@ -1,11 +1,14 @@
 /* Build prompt
 大眾投票表決系統 — 一個公共議題投票與討論的社區平台。獨立執行版本(Firebase 版)。
+「發起投票」與「社區組織」(含投票表決本身、建立/加入組織、組織討論)需要 Google 帳號登入,
+以 Google UID 綁定匿名身份,防止同一人開多個分身灌水;七嘴八舌維持原本匿名即可參與。
 */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ChatterCategory, ChatterTopic, Organization, UserProfile, ViewName, VoteTopic } from './types';
 import {
     getOrCreateLocalUserId,
     loadProfile,
+    loadProfileByGoogleUid,
     saveProfile,
     listVoteTopics,
     saveVoteTopic,
@@ -16,7 +19,9 @@ import {
     getModeration,
     describeError,
 } from './storage';
+import { isGoogleSignedIn } from './firebase';
 import { LoginScreen } from './LoginScreen';
+import { GoogleSignInGate } from './GoogleSignInGate';
 import { NavBar } from './NavBar';
 import { HomeScreen } from './HomeScreen';
 import { CreateVoteScreen } from './CreateVoteScreen';
@@ -29,12 +34,24 @@ import { ChatterDetailScreen } from './ChatterDetailScreen';
 import { AdminScreen } from './AdminScreen';
 import { LoadingState, ErrorBanner } from './Common';
 
+// Views that require a Google-linked identity (voting + organizations).
+const GOOGLE_REQUIRED_VIEWS: ViewName[] = [
+    'createVote',
+    'activeVotes',
+    'endedVotes',
+    'voteDetail',
+    'organizations',
+    'orgDetail',
+    'orgThread',
+];
+
 export const App = () => {
     const userId = useMemo(() => getOrCreateLocalUserId(), []);
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [bootstrapped, setBootstrapped] = useState(false);
     const [view, setView] = useState<ViewName>('login');
     const [globalError, setGlobalError] = useState<string | null>(null);
+    const [pendingGoogleView, setPendingGoogleView] = useState<ViewName | null>(null);
 
     const [voteTopics, setVoteTopics] = useState<VoteTopic[]>([]);
     const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -51,7 +68,11 @@ export const App = () => {
                 const existing = await loadProfile(userId);
                 if (existing) {
                     const mod = await getModeration(userId);
-                    if (mod) existing.isSuspended = mod.isSuspended;
+                    if (mod) {
+                        existing.isSuspended = mod.isSuspended;
+                        existing.restrictedUntil = mod.restrictedUntil ?? null;
+                        existing.restrictionReason = mod.reason;
+                    }
                     setProfile(existing);
                 }
             } catch (e) {
@@ -113,6 +134,41 @@ export const App = () => {
         }
     };
 
+    // Navigation that gates Google-restricted views behind a sign-in prompt.
+    const navigate = (v: ViewName) => {
+        setGlobalError(null);
+        if (GOOGLE_REQUIRED_VIEWS.includes(v) && !(profile?.googleUid && isGoogleSignedIn())) {
+            setPendingGoogleView(v);
+            return;
+        }
+        setView(v);
+    };
+
+    const handleGoogleSignedIn = async (googleUid: string, email: string | null) => {
+        if (!profile) return;
+        try {
+            // If this Google account already has a profile (e.g. signed in from
+            // another browser before), reuse that identity instead of letting
+            // this browser's fresh anonymous handle stand in for it.
+            const existingForGoogle = await loadProfileByGoogleUid(googleUid);
+            const base = existingForGoogle || profile;
+            const updatedProfile: UserProfile = {
+                ...base,
+                userId: existingForGoogle ? existingForGoogle.userId : profile.userId,
+                googleUid,
+                googleEmail: email,
+                updatedAt: Date.now(),
+            };
+            await saveProfile(updatedProfile);
+            setProfile(updatedProfile);
+            const target = pendingGoogleView;
+            setPendingGoogleView(null);
+            if (target) setView(target);
+        } catch (e) {
+            setGlobalError(describeError(e));
+        }
+    };
+
     if (!bootstrapped) {
         return <LoadingState label="初始化中..." />;
     }
@@ -121,10 +177,18 @@ export const App = () => {
         return <LoginScreen initialProfile={null} userId={userId} onComplete={handleLoginComplete} error={globalError} />;
     }
 
-    const navigate = (v: ViewName) => {
-        setGlobalError(null);
-        setView(v);
-    };
+    if (pendingGoogleView) {
+        const featureLabel = pendingGoogleView === 'createVote' || pendingGoogleView.toLowerCase().includes('vote')
+            ? '投票功能'
+            : '社區組織功能';
+        return (
+            <GoogleSignInGate
+                featureLabel={featureLabel}
+                onSignedIn={handleGoogleSignedIn}
+                onBack={() => setPendingGoogleView(null)}
+            />
+        );
+    }
 
     const renderBody = () => {
         switch (view) {

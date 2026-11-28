@@ -1,5 +1,7 @@
 import React from 'react';
 import type { UserProfile, ViewName } from './types';
+import { AdSlot } from './AdSlot';
+import { CompanyFooter } from './CompanyFooter';
 
 interface HomeScreenProps {
     profile: UserProfile;
@@ -20,12 +22,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ profile, activeCount, en
                     description="針對社區或公開議題發起投票表決,設定選項與期限。"
                     onClick={() => onNavigate('createVote')}
                     icon="vote"
+                    restricted
                 />
                 <ActionCard
                     title="社區組織"
                     description="依縣市區加入或建立組織,參與組織討論區。"
                     onClick={() => onNavigate('organizations')}
                     icon="org"
+                    restricted
                 />
                 <ActionCard
                     title="七嘴八舌討論"
@@ -57,20 +61,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ profile, activeCount, en
                     <div style={styles.countBadgeEnded}>{endedCount}</div>
                 </button>
             </div>
+
+            <AdSlot label="廣告" height={90} />
+            <CompanyFooter />
         </div>
     );
 };
 
-const ActionCard: React.FC<{ title: string; description: string; onClick: () => void; icon: string }> = ({
-    title,
-    description,
-    onClick,
-    icon,
-}) => (
+const ActionCard: React.FC<{
+    title: string;
+    description: string;
+    onClick: () => void;
+    icon: string;
+    restricted?: boolean;
+}> = ({ title, description, onClick, icon, restricted }) => (
     <button type="button" style={styles.card} onClick={onClick}>
         <div style={styles.iconWrap}>{renderIcon(icon)}</div>
         <div style={styles.cardTitle}>{title}</div>
         <div style={styles.cardDesc}>{description}</div>
+        {restricted && (
+            <div style={styles.restrictedNote}>限制以 Google 帳號登入使用,避免以多個身份使用</div>
+        )}
     </button>
 );
 
@@ -158,6 +169,16 @@ const styles: Record<string, React.CSSProperties> = {
         fontSize: '12.5px',
         color: '#6b7280',
         lineHeight: 1.5,
+    },
+    restrictedNote: {
+        fontSize: '11.5px',
+        color: '#92400e',
+        backgroundColor: '#fffbeb',
+        border: '1px solid #fde68a',
+        borderRadius: '4px',
+        padding: '6px 8px',
+        lineHeight: 1.4,
+        marginTop: '2px',
     },
     listSection: {
         display: 'grid',

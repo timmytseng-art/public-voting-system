@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { Organization, UserProfile } from './types';
-import { listModeration, saveModeration, saveOrganization, describeError, ModerationRecord } from './storage';
-import { EmptyState, ErrorBanner, LoadingState } from './Common';
+import { saveOrganization, describeError } from './storage';
+import { EmptyState, ErrorBanner } from './Common';
 import { PersonalInfoTab } from './PersonalInfoTab';
+import { ModerationTab } from './ModerationTab';
+import { AdSlot } from './AdSlot';
 
 interface AdminScreenProps {
     profile: UserProfile;
@@ -45,93 +47,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ profile, organizations
             {tab === 'orgAdmins' && profile.isAdmin && (
                 <OrgAdminTab organizations={organizations} onOrgsUpdated={onOrgsUpdated} />
             )}
-        </div>
-    );
-};
-
-const ModerationTab: React.FC = () => {
-    const [records, setRecords] = useState<ModerationRecord[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [targetId, setTargetId] = useState('');
-    const [targetName, setTargetName] = useState('');
-    const [busy, setBusy] = useState(false);
-
-    const load = async () => {
-        setLoading(true);
-        try {
-            setRecords(await listModeration());
-        } catch (e) {
-            setError(describeError(e));
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        load();
-    }, []);
-
-    const handleSuspend = async (suspend: boolean) => {
-        if (!targetId.trim()) {
-            setError('請輸入使用者 ID');
-            return;
-        }
-        setBusy(true);
-        setError(null);
-        try {
-            await saveModeration({
-                userId: targetId.trim(),
-                displayName: targetName.trim() || targetId.trim(),
-                isSuspended: suspend,
-                updatedAt: Date.now(),
-            });
-            setTargetId('');
-            setTargetName('');
-            await load();
-        } catch (e) {
-            setError(describeError(e));
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    return (
-        <div style={styles.card}>
-            <p style={styles.hint}>
-                限制違反常規定的使用者,使其只能觀看不能發言。請輸入使用者的匿名 ID(可向對方詢問其個人資料頁上顯示的 ID)。
-            </p>
-            {error && <ErrorBanner message={error} />}
-            <label style={styles.label}>使用者 ID</label>
-            <input style={styles.input} value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="u_xxxxxxxx" />
-            <label style={styles.label}>顯示名稱(選填,便於辨識)</label>
-            <input style={styles.input} value={targetName} onChange={(e) => setTargetName(e.target.value)} />
-            <div style={styles.actionRow}>
-                <button type="button" style={styles.dangerBtn} onClick={() => handleSuspend(true)} disabled={busy}>
-                    限制為僅限觀看
-                </button>
-                <button type="button" style={styles.secondaryBtnFull} onClick={() => handleSuspend(false)} disabled={busy}>
-                    解除限制
-                </button>
-            </div>
-
-            <h3 style={styles.subHeading}>目前管制名單</h3>
-            {loading ? (
-                <LoadingState />
-            ) : records.filter((r) => r.isSuspended).length === 0 ? (
-                <EmptyState title="目前沒有被限制的使用者" />
-            ) : (
-                <div style={styles.list}>
-                    {records
-                        .filter((r) => r.isSuspended)
-                        .map((r) => (
-                            <div key={r.userId} style={styles.listRow}>
-                                <span>{r.displayName}</span>
-                                <span style={styles.suspendedTag}>僅限觀看</span>
-                            </div>
-                        ))}
-                </div>
-            )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };

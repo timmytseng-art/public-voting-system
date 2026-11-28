@@ -3,6 +3,7 @@ import type { Organization, OrgThread, UserProfile } from './types';
 import { listOrgThreads, saveOrgThread, deleteOrgThread, describeError } from './storage';
 import { EmptyState, ErrorBanner, LoadingState } from './Common';
 import { OrgThreadDetail } from './OrgThreadDetail';
+import { AdSlot } from './AdSlot';
 
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -200,6 +201,7 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
                     ))}
                 </div>
             )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };

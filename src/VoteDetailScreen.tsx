@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Organization, UserProfile, VoteBallot, VoteTopic } from './types';
 import { getUserBallot, listBallotsForTopic, saveBallot, describeError } from './storage';
 import { LoadingState, ErrorBanner } from './Common';
+import { AdSlot } from './AdSlot';
 
 interface VoteDetailScreenProps {
     topic: VoteTopic;
@@ -56,10 +57,6 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
     }, [topic.id]);
 
     const handleVote = async () => {
-        if (profile.isSuspended) {
-            setError('您目前僅能觀看,無法進行投票。');
-            return;
-        }
         if (isEnded) return;
         setSubmitting(true);
         setError(null);
@@ -130,7 +127,7 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
                                             name="vote-option"
                                             checked={selectedOption === opt.id}
                                             onChange={() => setSelectedOption(opt.id)}
-                                            disabled={isEnded || !!myBallot || profile.isSuspended}
+                                            disabled={isEnded || !!myBallot}
                                         />
                                         {opt.label}
                                     </label>
@@ -145,7 +142,7 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
                         );
                     })}
 
-                    {!isEnded && !myBallot && !profile.isSuspended && (
+                    {!isEnded && !myBallot && (
                         <div style={styles.stanceRow}>
                             <span style={styles.stanceLabel}>您的立場:</span>
                             <label style={styles.radioLabel}>
@@ -174,8 +171,6 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
                             您已針對「{topic.options.find((o) => o.id === myBallot.optionId)?.label}」投下
                             {myBallot.stance === 'agree' ? '同意' : '反對'}票。
                         </div>
-                    ) : profile.isSuspended ? (
-                        <div style={styles.hintBox}>您目前權限為僅限觀看,無法投票。</div>
                     ) : (
                         <button type="button" style={styles.primaryBtn} onClick={handleVote} disabled={submitting}>
                             {submitting ? '送出中...' : '送出投票'}
@@ -183,6 +178,7 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
                     )}
                 </div>
             )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };

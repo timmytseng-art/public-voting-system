@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import type { Organization, UserProfile } from './types';
 import { EmptyState } from './Common';
+import { isCurrentlyRestricted } from './permissions';
+import { AdSlot } from './AdSlot';
 
 const CITY_OPTIONS = ['台北市', '新北市', '桃園市', '台中市', '台南市', '高雄市', '其他縣市'];
 const DISTRICTS: Record<string, string[]> = {
@@ -41,7 +43,13 @@ export const OrganizationScreen: React.FC<OrganizationScreenProps> = ({
     const filtered = organizations.filter((o) => filterCity === '全部' || o.city === filterCity);
     const myOrgIds = new Set(profile.joinedOrgs || []);
 
+    const restricted = isCurrentlyRestricted(profile);
+
     const handleCreate = async () => {
+        if (restricted) {
+            setError('您目前處於限制期間,無法建立組織。');
+            return;
+        }
         if (!newName.trim()) {
             setError('請輸入組織名稱');
             return;
@@ -57,6 +65,14 @@ export const OrganizationScreen: React.FC<OrganizationScreenProps> = ({
         }
     };
 
+    const handleJoin = async (orgId: string) => {
+        if (restricted) {
+            setError('您目前處於限制期間,無法加入組織。');
+            return;
+        }
+        await onJoin(orgId);
+    };
+
     return (
         <div style={styles.page}>
             <div style={styles.headerRow}>
@@ -66,6 +82,9 @@ export const OrganizationScreen: React.FC<OrganizationScreenProps> = ({
                 </button>
             </div>
 
+            {restricted && (
+                <div style={styles.hintBox}>您目前處於限制期間,無法建立或加入組織。</div>
+            )}
             {error && <div style={styles.errorBox}>{error}</div>}
 
             <div style={styles.filterRow}>
@@ -77,9 +96,11 @@ export const OrganizationScreen: React.FC<OrganizationScreenProps> = ({
                         </option>
                     ))}
                 </select>
-                <button type="button" style={styles.primaryBtnSmall} onClick={() => setShowCreate((v) => !v)}>
-                    {showCreate ? '取消' : '+ 建立組織'}
-                </button>
+                {!restricted && (
+                    <button type="button" style={styles.primaryBtnSmall} onClick={() => setShowCreate((v) => !v)}>
+                        {showCreate ? '取消' : '+ 建立組織'}
+                    </button>
+                )}
             </div>
 
             {showCreate && (
@@ -139,7 +160,7 @@ export const OrganizationScreen: React.FC<OrganizationScreenProps> = ({
                                 {joined ? (
                                     <span style={styles.joinedTag}>已加入</span>
                                 ) : (
-                                    <button type="button" style={styles.joinBtn} onClick={() => onJoin(org.id)}>
+                                    <button type="button" style={styles.joinBtn} onClick={() => handleJoin(org.id)} disabled={restricted}>
                                         加入組織
                                     </button>
                                 )}
@@ -148,6 +169,7 @@ export const OrganizationScreen: React.FC<OrganizationScreenProps> = ({
                     })}
                 </div>
             )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };
@@ -246,6 +268,15 @@ const styles: Record<string, React.CSSProperties> = {
         backgroundColor: '#fef2f2',
         color: '#b91c1c',
         border: '1px solid #fecaca',
+        borderRadius: '6px',
+        padding: '10px 12px',
+        fontSize: '13px',
+        marginBottom: '12px',
+    },
+    hintBox: {
+        backgroundColor: '#fffbeb',
+        border: '1px solid #fde68a',
+        color: '#92400e',
         borderRadius: '6px',
         padding: '10px 12px',
         fontSize: '13px',

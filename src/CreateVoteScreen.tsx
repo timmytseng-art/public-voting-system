@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { Organization, UserProfile, VoteOption, VoteTopic, VoteVisibility } from './types';
+import { isCurrentlyRestricted } from './permissions';
 
 interface CreateVoteScreenProps {
     profile: UserProfile;
@@ -34,6 +35,10 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
     };
 
     const handleSubmit = async () => {
+        if (isCurrentlyRestricted(profile)) {
+            setError('您目前處於限制期間,無法發起投票。');
+            return;
+        }
         if (!title.trim()) {
             setError('請輸入議題名稱');
             return;
@@ -83,10 +88,15 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
         }
     };
 
+    const restricted = isCurrentlyRestricted(profile);
+
     return (
         <div style={styles.page}>
             <h1 style={styles.heading}>發起投票</h1>
 
+            {restricted && (
+                <div style={styles.hintBox}>您目前處於限制期間,無法發起投票;若為已發起的投票,您仍可正常參與表決。</div>
+            )}
             {error && <div style={styles.errorBox}>{error}</div>}
 
             <label style={styles.label}>議題</label>

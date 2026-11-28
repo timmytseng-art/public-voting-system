@@ -19,9 +19,17 @@ export interface UserProfile {
     city: string;
     district: string;
     isAdmin?: boolean;
-    isSuspended?: boolean; // restricted to read-only
+    // Restriction: user can still vote and view everything, but cannot post
+    // comments/replies, start votes, or create/join organizations while
+    // restrictedUntil is in the future. Kept for backward compatibility —
+    // legacy records may still carry isSuspended=true with no expiry.
+    isSuspended?: boolean;
+    restrictedUntil?: number | null; // epoch ms; null/undefined + isSuspended=true = indefinite (legacy)
+    restrictionReason?: string;
     orgAdminOf?: string[]; // organization IDs this user administers
     joinedOrgs?: string[]; // organization IDs this user has joined
+    googleUid?: string; // Google account uid — required to vote or use organizations
+    googleEmail?: string | null; // for admin reference only, never shown to other users
     createdAt: number;
     updatedAt: number;
 }

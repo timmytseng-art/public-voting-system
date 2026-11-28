@@ -1,5 +1,6 @@
 import React from 'react';
 import type { UserProfile, ViewName } from './types';
+import { isCurrentlyRestricted, formatRestrictionUntil } from './permissions';
 
 interface NavBarProps {
     profile: UserProfile;
@@ -41,7 +42,12 @@ export const NavBar: React.FC<NavBarProps> = ({ profile, current, onNavigate }) 
                 </nav>
             </div>
             <div style={styles.right}>
-                {profile.isSuspended && <span style={styles.suspendedTag}>僅限觀看</span>}
+                {isCurrentlyRestricted(profile) && (
+                    <span style={styles.suspendedTag}>
+                        限制中
+                        {profile.restrictedUntil ? `(至 ${formatRestrictionUntil(profile.restrictedUntil)})` : ''}
+                    </span>
+                )}
                 <span style={styles.userInfo}>
                     {profile.displayName} · {profile.city}
                     {profile.district}

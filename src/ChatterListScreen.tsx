@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import type { ChatterCategory, ChatterTopic, UserProfile } from './types';
 import { EmptyState } from './Common';
+import { AdSlot } from './AdSlot';
+import { isCurrentlyRestricted } from './permissions';
 
 const CATEGORIES: ChatterCategory[] = ['民生議題', '教育議題', '消費議題', '政治議題', '其它議題'];
 
@@ -30,6 +32,7 @@ export const ChatterHomeScreen: React.FC<ChatterHomeScreenProps> = ({ onSelectCa
                 </button>
             ))}
         </div>
+        <AdSlot label="廣告" height={90} />
     </div>
 );
 
@@ -68,7 +71,7 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
     });
 
     const handleCreate = async () => {
-        if (profile.isSuspended) {
+        if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法發表議題。');
             return;
         }
@@ -104,7 +107,7 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
             </button>
             <div style={styles.headerRow}>
                 <h1 style={styles.heading}>{category}</h1>
-                {!profile.isSuspended && (
+                {!isCurrentlyRestricted(profile) && (
                     <button type="button" style={styles.primaryBtnSmall} onClick={() => setShowCompose((v) => !v)}>
                         {showCompose ? '取消' : '+ 發起議題'}
                     </button>
@@ -156,6 +159,7 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
                     ))}
                 </div>
             )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };

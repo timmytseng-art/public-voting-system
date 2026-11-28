@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Organization, UserProfile, VoteTopic } from './types';
 import { EmptyState } from './Common';
+import { AdSlot } from './AdSlot';
 
 interface VoteListScreenProps {
     mode: 'active' | 'ended';
@@ -63,6 +64,7 @@ export const VoteListScreen: React.FC<VoteListScreenProps> = ({ mode, topics, pr
                     ))}
                 </div>
             )}
+            <AdSlot label="廣告" height={90} />
         </div>
     );
 };
