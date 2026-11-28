@@ -6,7 +6,8 @@ import {
     signInAnonymously,
     onAuthStateChanged,
     GoogleAuthProvider,
-    signInWithPopup,
+    signInWithRedirect,
+    getRedirectResult,
     signOut,
     type User,
 } from 'firebase/auth';
@@ -45,12 +46,12 @@ onAuthStateChanged(auth, (user) => {
 });
 
 // ---------- Google sign-in (required for voting + organizations) ----------
-// A separate, explicit Google sign-in layer on top of the anonymous session.
-// We track "is this browser's current user a real Google-linked account"
-// via localStorage, since Firebase Auth only keeps ONE current user at a
-// time (anonymous OR Google, not both) and signInWithPopup replaces the
-// anonymous session with the Google one, preserving the same uid via
-// account linking when possible.
+// Uses a full-page redirect (signInWithRedirect) instead of a popup.
+// Popups rely on sessionStorage/cross-window messaging that mobile browsers
+// (especially with tracking protection or storage partitioning) frequently
+// break, producing "missing initial state" errors. Redirect sign-in is
+// Firebase's recommended approach for mobile web and works consistently
+// across desktop and mobile.
 
 export interface GoogleIdentity {
     uid: string;
@@ -72,14 +73,32 @@ export function getGoogleIdentity(): GoogleIdentity | null {
     };
 }
 
-export async function signInWithGoogle(): Promise<GoogleIdentity> {
-    const result = await signInWithPopup(auth, googleProvider);
-    const user = result.user;
-    return {
-        uid: user.uid,
-        displayNameHint: user.displayName || '',
-        email: user.email,
-    };
+// Kicks off the redirect — the browser navigates away to Google's sign-in
+// page and back, so this never resolves with a result in the same page
+// load. Call consumeGoogleRedirectResult() on app startup to pick up the
+// result after the browser returns.
+export async function signInWithGoogle(): Promise<void> {
+    await signInWithRedirect(auth, googleProvider);
+}
+
+// Call once on app startup (before rendering depends on auth state) to
+// finish a pending redirect sign-in, if the page just returned from Google.
+// Returns the identity if a redirect sign-in just completed, or null if
+// this load wasn't a return from a redirect.
+export async function consumeGoogleRedirectResult(): Promise<GoogleIdentity | null> {
+    try {
+        const result = await getRedirectResult(auth);
+        if (!result) return null;
+        const user = result.user;
+        return {
+            uid: user.uid,
+            displayNameHint: user.displayName || '',
+            email: user.email,
+        };
+    } catch (err) {
+        console.error('Google redirect sign-in failed', err);
+        return null;
+    }
 }
 
 export async function signOutGoogle(): Promise<void> {

@@ -214,3 +214,40 @@ Google 登入需要您的網站網域被加入 Firebase 的授權清單：
 - 服務信箱：timmytseng@gmail.com
 
 如需修改，編輯 `src/CompanyFooter.tsx` 即可。
+
+
+## 系統管理員(超級管理員)設定
+
+使用 **timmytseng@gmail.com** 這個 Google 帳號登入時（在「發起投票」或「社區組織」任一處
+觸發 Google 登入），系統會自動賦予該帳號**完整的系統管理員權限**（`isAdmin = true`），
+不需要再手動到 Firebase Console 修改資料。
+
+### 權限範圍區分
+
+| 角色 | 權限範圍 |
+|---|---|
+| **一般組織管理員**（由系統管理員在「組織管理員推派」指定） | 只能管理/維持秩序於自己被指派的那個組織討論區（刪除該組織內違規內容） |
+| **系統管理員**（timmytseng@gmail.com） | 所有組織、系統設置中的「權限管理」（限制/解鎖使用者）與「組織管理員推派」皆可操作，不受限制 |
+
+如果未來需要更換或新增系統管理員帳號，請直接修改 `src/App.tsx` 裡的 `SUPER_ADMIN_EMAIL`
+常數值，改成新的 Email 後重新建置部署即可。
+
+
+## 手機瀏覽器 Google 登入修正
+
+早期版本使用彈出視窗（`signInWithPopup`）方式登入 Google，在部分手機瀏覽器（尤其啟用了追蹤
+保護或儲存空間分區的環境）會出現：
+
+> Unable to process request due to missing initial state...
+
+現已改用**整頁跳轉**（`signInWithRedirect`）方式登入，這是 Firebase 官方建議在行動裝置瀏覽器
+上使用的做法，穩定性更好。原理：點擊「使用 Google 帳號登入」後，瀏覽器會整頁跳轉到 Google
+登入畫面，登入完成後再跳轉回您的網站並自動完成綁定，不再依賴彈出視窗或跨視窗訊息傳遞。
+
+### 重要：授權網域設定
+
+整頁跳轉登入需要 Firebase 的授權網域清單正確設定，否則跳轉回來後可能出現網域不符的錯誤：
+
+1. 到 [Firebase Console](https://console.firebase.google.com) > Authentication > Settings > Authorized domains
+2. 確認您的 GitHub Pages 網域（例如 `timmytseng-art.github.io`）已經在清單中
+3. 如果是自訂網域，也要加入

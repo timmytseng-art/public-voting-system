@@ -19,7 +19,7 @@ import {
     getModeration,
     describeError,
 } from './storage';
-import { isGoogleSignedIn } from './firebase';
+import { isGoogleSignedIn, consumeGoogleRedirectResult } from './firebase';
 import { LoginScreen } from './LoginScreen';
 import { GoogleSignInGate } from './GoogleSignInGate';
 import { NavBar } from './NavBar';
@@ -33,6 +33,17 @@ import { ChatterHomeScreen, ChatterListScreen } from './ChatterListScreen';
 import { ChatterDetailScreen } from './ChatterDetailScreen';
 import { AdminScreen } from './AdminScreen';
 import { LoadingState, ErrorBanner } from './Common';
+
+// The super-admin account — signing in with this Google account automatically
+// grants full system admin rights (系統管理員), distinct from a regular
+// organization admin (一般指派管理員) who can only moderate the specific
+// organization(s) they were assigned to.
+const SUPER_ADMIN_EMAIL = 'timmytseng@gmail.com';
+
+// Persists which view the user was trying to reach across the full-page
+// redirect to Google's sign-in screen and back (signInWithRedirect reloads
+// the page, so React state alone cannot survive the round trip).
+const PENDING_VIEW_KEY = 'voting-app-pending-google-view';
 
 // Views that require a Google-linked identity (voting + organizations).
 const GOOGLE_REQUIRED_VIEWS: ViewName[] = [
@@ -79,6 +90,40 @@ export const App = () => {
                 setGlobalError(describeError(e));
             } finally {
                 setBootstrapped(true);
+            }
+        })();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // After a full-page redirect back from Google sign-in, pick up the
+    // result and resume whatever the user was trying to do before the
+    // redirect (e.g. open "發起投票"), restoring it from localStorage since
+    // the redirect reloaded the page and wiped all React state.
+    useEffect(() => {
+        (async () => {
+            const identity = await consumeGoogleRedirectResult();
+            if (!identity) return;
+            const pendingView = window.localStorage.getItem(PENDING_VIEW_KEY) as ViewName | null;
+            window.localStorage.removeItem(PENDING_VIEW_KEY);
+            try {
+                const current = await loadProfile(userId);
+                const existingForGoogle = await loadProfileByGoogleUid(identity.uid);
+                const base = existingForGoogle || current;
+                if (!base) return; // no local profile yet — shouldn't happen since login precedes this
+                const isSuperAdmin = !!identity.email && identity.email.toLowerCase() === SUPER_ADMIN_EMAIL;
+                const updatedProfile: UserProfile = {
+                    ...base,
+                    userId: existingForGoogle ? existingForGoogle.userId : userId,
+                    googleUid: identity.uid,
+                    googleEmail: identity.email,
+                    isAdmin: isSuperAdmin ? true : base.isAdmin,
+                    updatedAt: Date.now(),
+                };
+                await saveProfile(updatedProfile);
+                setProfile(updatedProfile);
+                if (pendingView) setView(pendingView);
+            } catch (e) {
+                setGlobalError(describeError(e));
             }
         })();
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -138,35 +183,11 @@ export const App = () => {
     const navigate = (v: ViewName) => {
         setGlobalError(null);
         if (GOOGLE_REQUIRED_VIEWS.includes(v) && !(profile?.googleUid && isGoogleSignedIn())) {
+            window.localStorage.setItem(PENDING_VIEW_KEY, v);
             setPendingGoogleView(v);
             return;
         }
         setView(v);
-    };
-
-    const handleGoogleSignedIn = async (googleUid: string, email: string | null) => {
-        if (!profile) return;
-        try {
-            // If this Google account already has a profile (e.g. signed in from
-            // another browser before), reuse that identity instead of letting
-            // this browser's fresh anonymous handle stand in for it.
-            const existingForGoogle = await loadProfileByGoogleUid(googleUid);
-            const base = existingForGoogle || profile;
-            const updatedProfile: UserProfile = {
-                ...base,
-                userId: existingForGoogle ? existingForGoogle.userId : profile.userId,
-                googleUid,
-                googleEmail: email,
-                updatedAt: Date.now(),
-            };
-            await saveProfile(updatedProfile);
-            setProfile(updatedProfile);
-            const target = pendingGoogleView;
-            setPendingGoogleView(null);
-            if (target) setView(target);
-        } catch (e) {
-            setGlobalError(describeError(e));
-        }
     };
 
     if (!bootstrapped) {
@@ -184,8 +205,10 @@ export const App = () => {
         return (
             <GoogleSignInGate
                 featureLabel={featureLabel}
-                onSignedIn={handleGoogleSignedIn}
-                onBack={() => setPendingGoogleView(null)}
+                onBack={() => {
+                    window.localStorage.removeItem(PENDING_VIEW_KEY);
+                    setPendingGoogleView(null);
+                }}
             />
         );
     }
