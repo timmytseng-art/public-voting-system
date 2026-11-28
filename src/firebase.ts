@@ -1,16 +1,15 @@
-// Firebase initialization — fill in your own project config below.
-// Get these values from Firebase Console > Project Settings > General > Your apps > Web app
+// Firebase initialization — configured for the public-voting-system project.
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 
 const firebaseConfig = {
-    apiKey: 'YOUR_API_KEY',
-    authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-    projectId: 'YOUR_PROJECT_ID',
-    storageBucket: 'YOUR_PROJECT_ID.appspot.com',
-    messagingSenderId: 'YOUR_SENDER_ID',
-    appId: 'YOUR_APP_ID',
+    apiKey: "AIzaSyBlwJEgBv5WaMUCJ4OdnUkS_AJOUmvtzSc",
+    authDomain: "create-a-projec-bcd29.firebaseapp.com",
+    projectId: "create-a-projec-bcd29",
+    storageBucket: "create-a-projec-bcd29.firebasestorage.app",
+    messagingSenderId: "947750687933",
+    appId: "1:947750687933:web:0c4feac4919f48bd9a13d4",
 };
 
 export const app = initializeApp(firebaseConfig);
