@@ -1,0 +1,104 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web assets (relative base for packaged app)
+        run: npx vite build --config vite.config.capacitor.ts
+
+      - name: Add Android platform (first run only)
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x android/gradlew
+
+      # Prints the debug keystore's SHA-1 fingerprint on every run so you
+      # can copy it into Firebase Console > Project Settings > Android app
+      # (needed once, to register the app for native Google sign-in).
+      # The debug keystore is the same auto-generated one Gradle always
+      # uses for assembleDebug builds, so this fingerprint is stable across
+      # runs unless you switch to a release keystore.
+      - name: Print debug keystore SHA-1 fingerprint
+        working-directory: android
+        run: |
+          keytool -list -v \
+            -keystore ~/.android/debug.keystore \
+            -alias androiddebugkey \
+            -storepass android \
+            -keypass android \
+            | grep "SHA1:" || true
+
+      # google-services.json contains your Firebase Android app config.
+      # Store its full file contents as a repository secret named
+      # GOOGLE_SERVICES_JSON (Settings > Secrets and variables > Actions >
+      # New repository secret) and this step writes it into place before
+      # the Gradle plugin step below needs it. If the secret isn't set
+      # yet, this step is skipped and the plain build still proceeds —
+      # native Google sign-in just won't work until the secret is added.
+      - name: Write google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json written."
+          else
+            echo "GOOGLE_SERVICES_JSON secret not set — skipping (native Google sign-in will not work yet)."
+          fi
+
+      # Wires up the Google Services Gradle plugin, required for native
+      # Google sign-in (@capacitor-firebase/authentication) to read
+      # google-services.json. Only applies it when the file above actually
+      # exists, and is guarded so re-running the workflow doesn't duplicate
+      # the lines on every run.
+      - name: Add Google Services Gradle plugin
+        run: |
+          if [ -f "android/app/google-services.json" ]; then
+            PROJECT_GRADLE="android/build.gradle"
+            APP_GRADLE="android/app/build.gradle"
+            if ! grep -q "com.google.gms:google-services" "$PROJECT_GRADLE"; then
+              sed -i "/dependencies {/a\\        classpath 'com.google.gms:google-services:4.4.2'" "$PROJECT_GRADLE"
+            fi
+            if ! grep -q "com.google.gms.google-services" "$APP_GRADLE"; then
+              echo "apply plugin: 'com.google.gms.google-services'" >> "$APP_GRADLE"
+            fi
+          fi
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
