@@ -92,7 +92,16 @@ async function signInNative(): Promise<GoogleIdentity> {
     // Dynamic import so the web bundle never needs this plugin's native
     // bridge code unless actually running inside the Capacitor shell.
     const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
-    const result = await FirebaseAuthentication.signInWithGoogle();
+    // useCredentialManager defaults to true in recent plugin versions,
+    // switching to Android's newer Credential Manager API. That API has
+    // known compatibility gaps on some devices/Android versions
+    // (showing up as "no provider dependencies found" or Google error
+    // code 10 / DEVELOPER_ERROR even with correct SHA fingerprints and
+    // google-services.json). Forcing the older, more broadly compatible
+    // GoogleSignInClient path here to rule that out.
+    const result = await FirebaseAuthentication.signInWithGoogle({
+        useCredentialManager: false,
+    });
     const idToken = result.credential?.idToken;
     if (!idToken) {
         throw new Error('Google 登入未取得有效憑證,請重試。');
