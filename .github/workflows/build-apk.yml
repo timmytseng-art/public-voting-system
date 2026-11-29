@@ -152,6 +152,23 @@ jobs:
             fi
           fi
 
+      # CRITICAL for native Google sign-in: @capacitor-firebase/authentication's
+      # GoogleAuthProviderHandler is only constructed when the host app's
+      # own build.gradle declares a direct dependency on
+      # com.google.android.gms:play-services-auth. Capacitor's `cap sync`
+      # does NOT add this automatically — it only wires up the plugin's own
+      # module, not this extra Google Play Services dependency the Google
+      # provider needs at runtime. Missing it is exactly what produces
+      # "Attempt to invoke virtual method ... GoogleAuthProviderHandler
+      # .signIn(...) on a null object reference" when calling
+      # signInWithGoogle().
+      - name: Add Google Play Services Auth dependency
+        run: |
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "com.google.android.gms:play-services-auth" "$APP_GRADLE"; then
+            sed -i "/dependencies {/a\\    implementation 'com.google.android.gms:play-services-auth:21.2.0'" "$APP_GRADLE"
+          fi
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
