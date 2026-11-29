@@ -41,15 +41,59 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
-      # Prints the debug keystore's SHA-1 AND SHA-256 fingerprints on every
-      # run so you can copy them into Firebase Console > Project Settings >
-      # Android app (needed once, to register the app for native Google
-      # sign-in — current Firebase Console asks for both). The debug
-      # keystore is the same auto-generated one Gradle always uses for
-      # assembleDebug builds, so these fingerprints are stable across runs
-      # unless you switch to a release keystore.
+      # CRITICAL: GitHub Actions runners are fresh/ephemeral every run, so
+      # there is no debug.keystore left over from a previous run — Gradle
+      # would silently generate a BRAND NEW random one on every single
+      # build. That would mean the SHA-1/SHA-256 fingerprints change on
+      # every run, making it impossible to register a fingerprint in
+      # Firebase that stays valid.
+      #
+      # Fix: persist ONE debug keystore across runs via a repository
+      # secret, the same pattern used for google-services.json below.
+      # First time (no secret set yet): generate a new keystore here so
+      # the build can proceed and the fingerprint step has something to
+      # print — then follow the "Step 0" instructions in README.md to
+      # save THIS run's keystore as a secret, so every future run reuses
+      # the exact same keystore and fingerprints never change again.
+      - name: Restore or create debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "Restored debug keystore from DEBUG_KEYSTORE_BASE64 secret — fingerprints will match every previous run."
+          else
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -alias androiddebugkey \
+              -storepass android \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "No DEBUG_KEYSTORE_BASE64 secret set — generated a NEW keystore for this run only."
+            echo "IMPORTANT: see 'Step 0' in README.md to save this run's keystore as a secret NOW,"
+            echo "before registering its fingerprint in Firebase, or the fingerprint will change next run."
+          fi
+
+      # Prints a base64-encoded copy of the keystore actually used in this
+      # run, so the very first run can be turned into a permanent secret
+      # (see README.md Step 0) without needing any local Android tooling.
+      - name: Print base64-encoded debug keystore (for one-time secret setup)
+        run: |
+          echo "===== IF THIS IS YOUR FIRST RUN: COPY THE BASE64 BELOW INTO THE DEBUG_KEYSTORE_BASE64 SECRET ====="
+          base64 -w 0 ~/.android/debug.keystore
+          echo ""
+          echo "=================================================================================================="
+
+      # Prints the debug keystore's SHA-1 AND SHA-256 fingerprints so you
+      # can copy them into Firebase Console > Project Settings > Android
+      # app (needed once, to register the app for native Google sign-in —
+      # current Firebase Console asks for both). This same debug keystore
+      # is reused by every subsequent CI run (cached by actions/cache
+      # below), so these fingerprints stay valid across runs — you only
+      # need to copy them into Firebase once.
       - name: Print debug keystore SHA-1 and SHA-256 fingerprints
-        working-directory: android
         run: |
           echo "===== COPY THESE INTO FIREBASE CONSOLE ====="
           keytool -list -v \
@@ -57,7 +101,7 @@ jobs:
             -alias androiddebugkey \
             -storepass android \
             -keypass android \
-            | grep -E "SHA1:|SHA256:" || true
+            | grep -E "SHA1:|SHA256:"
           echo "=============================================="
 
       # google-services.json contains your Firebase Android app config.
