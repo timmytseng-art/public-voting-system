@@ -50,6 +50,24 @@ jobs:
           npx cap ls android
           echo "------------------------------------------------------"
 
+      # @capacitor-firebase/authentication's native Google Sign-In module
+      # is OPTIONAL and disabled by default — it only compiles in the
+      # Android Credential Manager / Google ID libraries it needs when
+      # the host app's android/variables.gradle sets rgcfaIncludeGoogle =
+      # true. Without this flag, GoogleAuthProviderHandler exists but has
+      # no working provider underneath it, producing Google Sign-In error
+      # code 10 (DEVELOPER_ERROR) / "no provider dependencies found" at
+      # sign-in time even though SHA fingerprints and google-services.json
+      # are all correct.
+      - name: Enable Google provider in Capacitor Firebase Authentication plugin
+        run: |
+          VARIABLES_GRADLE="android/variables.gradle"
+          if ! grep -q "rgcfaIncludeGoogle" "$VARIABLES_GRADLE"; then
+            sed -i "/ext {/a\\    rgcfaIncludeGoogle = true" "$VARIABLES_GRADLE"
+          fi
+          echo "----- variables.gradle -----"
+          cat "$VARIABLES_GRADLE"
+
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
