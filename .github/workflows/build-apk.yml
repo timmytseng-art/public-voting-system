@@ -29,14 +29,26 @@ jobs:
       - name: Build web assets (relative base for packaged app)
         run: npx vite build --config vite.config.capacitor.ts
 
-      - name: Add Android platform (first run only)
+      # IMPORTANT: GitHub Actions runners are fresh every run and android/
+      # is NOT committed to the repo, so this always re-creates the native
+      # Android project from the CURRENT package.json. This guarantees every
+      # plugin listed in package.json (including @capacitor-firebase/
+      # authentication) gets its native Android code generated fresh —
+      # there is no stale android/ folder left over from before this
+      # plugin was added that could cause it to be silently missing.
+      - name: Add Android platform (always regenerated fresh)
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          rm -rf android
+          npx cap add android
 
       - name: Sync Capacitor
         run: npx cap sync android
+
+      - name: Verify native plugins are registered
+        run: |
+          echo "----- Installed Capacitor plugins (npx cap ls) -----"
+          npx cap ls android
+          echo "------------------------------------------------------"
 
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
