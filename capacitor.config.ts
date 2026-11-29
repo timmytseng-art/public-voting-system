@@ -16,8 +16,9 @@ const config: CapacitorConfig = {
     // native Google sign-in flow (GoogleAuthProviderHandler) needs this
     // to request an ID token Firebase can verify, even though the app
     // itself is Android. Without it, the plugin's internal handler is
-    // never initialized and calling signInWithGoogle() throws
-    // "null object reference".
+    // never initialized and calling signInWithGoogle() throws either
+    // "null object reference" (missing entirely) or Google error code 10
+    // / DEVELOPER_ERROR (present but wrong value).
     //
     // If you regenerate google-services.json (e.g. after adding a new
     // SHA fingerprint), re-check this value — look for the oauth_client
@@ -25,6 +26,7 @@ const config: CapacitorConfig = {
     FirebaseAuthentication: {
       skipNativeAuth: false,
       providers: ['google.com'],
+      googleWebClientId: '947750687933-5fkdjj2aj55fbtudadu74rvt7gdp5c31.apps.googleusercontent.com',
     },
   },
 };
