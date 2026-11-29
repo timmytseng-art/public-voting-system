@@ -41,21 +41,24 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
-      # Prints the debug keystore's SHA-1 fingerprint on every run so you
-      # can copy it into Firebase Console > Project Settings > Android app
-      # (needed once, to register the app for native Google sign-in).
-      # The debug keystore is the same auto-generated one Gradle always
-      # uses for assembleDebug builds, so this fingerprint is stable across
-      # runs unless you switch to a release keystore.
-      - name: Print debug keystore SHA-1 fingerprint
+      # Prints the debug keystore's SHA-1 AND SHA-256 fingerprints on every
+      # run so you can copy them into Firebase Console > Project Settings >
+      # Android app (needed once, to register the app for native Google
+      # sign-in — current Firebase Console asks for both). The debug
+      # keystore is the same auto-generated one Gradle always uses for
+      # assembleDebug builds, so these fingerprints are stable across runs
+      # unless you switch to a release keystore.
+      - name: Print debug keystore SHA-1 and SHA-256 fingerprints
         working-directory: android
         run: |
+          echo "===== COPY THESE INTO FIREBASE CONSOLE ====="
           keytool -list -v \
             -keystore ~/.android/debug.keystore \
             -alias androiddebugkey \
             -storepass android \
             -keypass android \
-            | grep "SHA1:" || true
+            | grep -E "SHA1:|SHA256:" || true
+          echo "=============================================="
 
       # google-services.json contains your Firebase Android app config.
       # Store its full file contents as a repository secret named
