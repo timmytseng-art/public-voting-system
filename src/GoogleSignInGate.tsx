@@ -4,27 +4,21 @@ import { describeError } from './storage';
 
 interface GoogleSignInGateProps {
     featureLabel: string; // e.g. "發起投票" or "社區組織"
-    onSignedIn: (googleUid: string, email: string | null) => void;
     onBack: () => void;
 }
 
-export const GoogleSignInGate: React.FC<GoogleSignInGateProps> = ({ featureLabel, onSignedIn, onBack }) => {
+export const GoogleSignInGate: React.FC<GoogleSignInGateProps> = ({ featureLabel, onBack }) => {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // signInWithGoogle navigates the whole page away to Google's sign-in
+    // screen — it never resolves here. When the browser returns, App.tsx's
+    // startup logic picks up the result via consumeGoogleRedirectResult().
     const handleSignIn = async () => {
         setBusy(true);
         setError(null);
         try {
-            const identity = await signInWithGoogle();
-            if (identity) {
-                // Native app path, or web popup path — resolves immediately,
-                // no page reload.
-                onSignedIn(identity.uid, identity.email);
-            }
-            // identity === null means the web popup path fell back to a
-            // full-page redirect; the browser is already navigating away,
-            // so just stay in the busy state until the page unloads.
+            await signInWithGoogle();
         } catch (e) {
             setError(describeError(e));
             setBusy(false);

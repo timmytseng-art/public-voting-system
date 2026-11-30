@@ -1,12 +1,9 @@
 import React, { useState } from 'react';
-import type { Gender, UserProfile } from './types';
-import { DistrictSelect } from './DistrictSelect';
+import type { UserProfile } from './types';
 
 const AGE_BRACKETS = ['18-24', '25-34', '35-44', '45-54', '55-64', '65以上'];
-const GENDERS: Gender[] = ['男', '女', '不透露'];
 const OCCUPATIONS = ['學生', '工程師', '教師', '醫護人員', '服務業', '公務員', '自由業', '退休', '其他'];
 const CITY_DISTRICTS: Record<string, string[]> = {
-    全台: ['不限'],
     台北市: ['中正區', '大安區', '信義區', '松山區', '士林區', '內湖區', '文山區', '萬華區', '中山區', '北投區', '南港區', '大同區'],
     新北市: ['板橋區', '三重區', '中和區', '永和區', '新莊區', '新店區', '土城區', '蘆洲區', '樹林區', '汐止區'],
     桃園市: ['桃園區', '中壢區', '八德區', '楊梅區', '蘆竹區', '大溪區'],
@@ -22,7 +19,6 @@ export const PersonalInfoTab: React.FC<{ profile: UserProfile; onProfileUpdate: 
 }) => {
     const [displayName, setDisplayName] = useState(profile.displayName);
     const [age, setAge] = useState(profile.age);
-    const [gender, setGender] = useState<Gender>(profile.gender || GENDERS[2]);
     const [occupation, setOccupation] = useState(profile.occupation);
     const [city, setCity] = useState(profile.city || Object.keys(CITY_DISTRICTS)[0]);
     const [district, setDistrict] = useState(
@@ -37,7 +33,7 @@ export const PersonalInfoTab: React.FC<{ profile: UserProfile; onProfileUpdate: 
         setBusy(true);
         setSaved(false);
         try {
-            await onProfileUpdate({ ...profile, displayName, age, gender, occupation, city, district, updatedAt: Date.now() });
+            await onProfileUpdate({ ...profile, displayName, age, occupation, city, district, updatedAt: Date.now() });
             setSaved(true);
         } finally {
             setBusy(false);
@@ -55,14 +51,6 @@ export const PersonalInfoTab: React.FC<{ profile: UserProfile; onProfileUpdate: 
                 {AGE_BRACKETS.map((a) => (
                     <option key={a} value={a}>
                         {a}
-                    </option>
-                ))}
-            </select>
-            <label style={styles.label}>性別</label>
-            <select style={styles.input} value={gender} onChange={(e) => setGender(e.target.value as Gender)}>
-                {GENDERS.map((g) => (
-                    <option key={g} value={g}>
-                        {g}
                     </option>
                 ))}
             </select>
@@ -91,7 +79,13 @@ export const PersonalInfoTab: React.FC<{ profile: UserProfile; onProfileUpdate: 
                         </option>
                     ))}
                 </select>
-                <DistrictSelect options={districts} value={district} onChange={setDistrict} style={styles.input} />
+                <select style={styles.input} value={district} onChange={(e) => setDistrict(e.target.value)}>
+                    {districts.map((d) => (
+                        <option key={d} value={d}>
+                            {d}
+                        </option>
+                    ))}
+                </select>
             </div>
             <button type="button" style={styles.primaryBtn} onClick={handleSave} disabled={busy}>
                 {busy ? '儲存中...' : '儲存變更'}

@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
-import type { Gender, UserProfile } from './types';
-import { DistrictSelect } from './DistrictSelect';
+import type { UserProfile } from './types';
 
 const CITY_DISTRICTS: Record<string, string[]> = {
-    全台: ['不限'],
     台北市: ['中正區', '大安區', '信義區', '松山區', '士林區', '內湖區', '文山區', '萬華區', '中山區', '北投區', '南港區', '大同區'],
     新北市: ['板橋區', '三重區', '中和區', '永和區', '新莊區', '新店區', '土城區', '蘆洲區', '樹林區', '汐止區'],
     桃園市: ['桃園區', '中壢區', '八德區', '楊梅區', '蘆竹區', '大溪區'],
@@ -14,7 +12,6 @@ const CITY_DISTRICTS: Record<string, string[]> = {
 };
 
 const AGE_BRACKETS = ['18-24', '25-34', '35-44', '45-54', '55-64', '65以上'];
-const GENDERS: Gender[] = ['男', '女', '不透露'];
 const OCCUPATIONS = ['學生', '工程師', '教師', '醫護人員', '服務業', '公務員', '自由業', '退休', '其他'];
 
 function randomHandle(): string {
@@ -35,7 +32,6 @@ interface LoginScreenProps {
 export const LoginScreen: React.FC<LoginScreenProps> = ({ initialProfile, userId, onComplete, error }) => {
     const [displayName, setDisplayName] = useState(initialProfile?.displayName || randomHandle());
     const [age, setAge] = useState(initialProfile?.age || AGE_BRACKETS[0]);
-    const [gender, setGender] = useState<Gender>(initialProfile?.gender || GENDERS[2]);
     const [occupation, setOccupation] = useState(initialProfile?.occupation || OCCUPATIONS[0]);
     const [city, setCity] = useState(initialProfile?.city || '台北市');
     const [district, setDistrict] = useState(initialProfile?.district || CITY_DISTRICTS['台北市'][0]);
@@ -56,7 +52,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialProfile, userId
             userId,
             displayName: displayName.trim(),
             age,
-            gender,
             occupation,
             city,
             district,
@@ -106,15 +101,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialProfile, userId
                     ))}
                 </select>
 
-                <label style={styles.label}>性別</label>
-                <select style={styles.input} value={gender} onChange={(e) => setGender(e.target.value as Gender)}>
-                    {GENDERS.map((g) => (
-                        <option key={g} value={g}>
-                            {g}
-                        </option>
-                    ))}
-                </select>
-
                 <label style={styles.label}>職業</label>
                 <select style={styles.input} value={occupation} onChange={(e) => setOccupation(e.target.value)}>
                     {OCCUPATIONS.map((o) => (
@@ -141,7 +127,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialProfile, userId
                             </option>
                         ))}
                     </select>
-                    <DistrictSelect options={districts} value={district} onChange={setDistrict} style={styles.input} />
+                    <select style={styles.input} value={district} onChange={(e) => setDistrict(e.target.value)}>
+                        {districts.map((d) => (
+                            <option key={d} value={d}>
+                                {d}
+                            </option>
+                        ))}
+                    </select>
                 </div>
 
                 <button style={styles.primaryBtn} onClick={handleSubmit} disabled={submitting} type="button">

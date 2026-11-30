@@ -22,13 +22,7 @@ import type {
     OrgReply,
     ChatterTopic,
     ChatterReply,
-    ChatterBallot,
-    Report,
-    ReportTargetKind,
-    PostingRules,
 } from './types';
-import { DEFAULT_POSTING_RULES_CONTENT } from './types';
-import { shouldAutoExpire, AUTO_EXPIRE_REASON } from './autoExpire';
 
 const COLLECTIONS = {
     PROFILE: 'user-profile',
@@ -40,9 +34,6 @@ const COLLECTIONS = {
     CHATTER: 'chatter-topics',
     CHATTER_REPLIES: 'chatter-replies',
     MODERATION: 'moderation',
-    CHATTER_BALLOTS: 'chatter-ballots',
-    REPORTS: 'reports',
-    SETTINGS: 'settings',
 };
 
 const LOCAL_ID_KEY = 'voting-app-user-id';
@@ -68,27 +59,11 @@ async function ready() {
     await authReady;
 }
 
-// Firestore's setDoc() rejects any field whose value is `undefined`
-// (throws "Unsupported field value: undefined"). Several documents in
-// this app carry optional fields (linkUrl, imageDataUrl, description,
-// organizationId, etc.) that are legitimately absent — e.g. `linkUrl:
-// linkUrl.trim() || undefined` when the user left the link blank. Rather
-// than hunting down every call site, every save* function below runs its
-// object through this helper first, which simply omits any key whose
-// value is undefined (null is kept — Firestore accepts null fine).
-function stripUndefined<T extends object>(obj: T): T {
-    const clean: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
-        if (value !== undefined) clean[key] = value;
-    }
-    return clean as T;
-}
-
 // ---------- Profile ----------
 
 export async function saveProfile(profile: UserProfile): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.PROFILE, profile.userId), stripUndefined(profile));
+    await setDoc(doc(db, COLLECTIONS.PROFILE, profile.userId), profile);
 }
 
 export async function loadProfile(userId: string): Promise<UserProfile | null> {
@@ -112,40 +87,18 @@ export async function loadProfileByGoogleUid(googleUid: string): Promise<UserPro
 
 export async function saveVoteTopic(topic: VoteTopic): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.VOTES, topic.id), stripUndefined(topic));
+    await setDoc(doc(db, COLLECTIONS.VOTES, topic.id), topic);
 }
 
 export async function listVoteTopics(): Promise<VoteTopic[]> {
     await ready();
     const snap = await getDocs(collection(db, COLLECTIONS.VOTES));
-    const topics = snap.docs.map((d) => d.data() as VoteTopic);
-    return sweepAutoExpireVotes(topics);
-}
-
-// Checks every still-active vote topic against the 10-day/30-participant
-// rule and writes `removed: true` back to any that now qualify. Ballot
-// counts are fetched once per topic only when needed (topic not already
-// removed and past the 10-day mark) to avoid unnecessary reads.
-async function sweepAutoExpireVotes(topics: VoteTopic[]): Promise<VoteTopic[]> {
-    const results = await Promise.all(
-        topics.map(async (t) => {
-            if (t.removed) return t;
-            const ballots = await listBallotsForTopic(t.id);
-            const participantIds = new Set(ballots.map((b) => b.userId));
-            if (shouldAutoExpire(t.createdAt, participantIds)) {
-                const updated: VoteTopic = { ...t, removed: true, removedReason: AUTO_EXPIRE_REASON };
-                await saveVoteTopic(updated);
-                return updated;
-            }
-            return t;
-        })
-    );
-    return results;
+    return snap.docs.map((d) => d.data() as VoteTopic);
 }
 
 export async function saveBallot(ballot: VoteBallot): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.BALLOTS, ballot.id), stripUndefined(ballot));
+    await setDoc(doc(db, COLLECTIONS.BALLOTS, ballot.id), ballot);
 }
 
 export async function listBallotsForTopic(topicId: string): Promise<VoteBallot[]> {
@@ -165,7 +118,7 @@ export async function getUserBallot(topicId: string, userId: string): Promise<Vo
 
 export async function saveOrganization(org: Organization): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.ORGS, org.id), stripUndefined(org));
+    await setDoc(doc(db, COLLECTIONS.ORGS, org.id), org);
 }
 
 export async function listOrganizations(): Promise<Organization[]> {
@@ -176,7 +129,7 @@ export async function listOrganizations(): Promise<Organization[]> {
 
 export async function saveOrgThread(thread: OrgThread): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.ORG_THREADS, thread.id), stripUndefined(thread));
+    await setDoc(doc(db, COLLECTIONS.ORG_THREADS, thread.id), thread);
 }
 
 export async function listOrgThreads(organizationId?: string): Promise<OrgThread[]> {
@@ -188,25 +141,7 @@ export async function listOrgThreads(organizationId?: string): Promise<OrgThread
     } else {
         snap = await getDocs(collection(db, COLLECTIONS.ORG_THREADS));
     }
-    const threads = snap.docs.map((d) => d.data() as OrgThread);
-    return sweepAutoExpireOrgThreads(threads);
-}
-
-async function sweepAutoExpireOrgThreads(threads: OrgThread[]): Promise<OrgThread[]> {
-    const results = await Promise.all(
-        threads.map(async (t) => {
-            if (t.removed || t.deleted) return t;
-            const replies = await listOrgReplies(t.id);
-            const participantIds = new Set(replies.map((r) => r.authorId));
-            if (shouldAutoExpire(t.createdAt, participantIds)) {
-                const updated: OrgThread = { ...t, removed: true, removedReason: AUTO_EXPIRE_REASON };
-                await saveOrgThread(updated);
-                return updated;
-            }
-            return t;
-        })
-    );
-    return results;
+    return snap.docs.map((d) => d.data() as OrgThread);
 }
 
 export async function deleteOrgThread(threadId: string): Promise<void> {
@@ -216,7 +151,7 @@ export async function deleteOrgThread(threadId: string): Promise<void> {
 
 export async function saveOrgReply(reply: OrgReply): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.ORG_REPLIES, reply.id), stripUndefined(reply));
+    await setDoc(doc(db, COLLECTIONS.ORG_REPLIES, reply.id), reply);
 }
 
 export async function listOrgReplies(threadId: string): Promise<OrgReply[]> {
@@ -226,51 +161,22 @@ export async function listOrgReplies(threadId: string): Promise<OrgReply[]> {
     return snap.docs.map((d) => d.data() as OrgReply);
 }
 
-export async function deleteOrgReply(replyId: string): Promise<void> {
-    await ready();
-    await deleteDoc(doc(db, COLLECTIONS.ORG_REPLIES, replyId));
-}
-
 // ---------- Chatter (七嘴八舌) ----------
 
 export async function saveChatterTopic(topic: ChatterTopic): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.CHATTER, topic.id), stripUndefined(topic));
+    await setDoc(doc(db, COLLECTIONS.CHATTER, topic.id), topic);
 }
 
 export async function listChatterTopics(): Promise<ChatterTopic[]> {
     await ready();
     const snap = await getDocs(collection(db, COLLECTIONS.CHATTER));
-    const topics = snap.docs.map((d) => d.data() as ChatterTopic);
-    return sweepAutoExpireChatter(topics);
-}
-
-async function sweepAutoExpireChatter(topics: ChatterTopic[]): Promise<ChatterTopic[]> {
-    const results = await Promise.all(
-        topics.map(async (t) => {
-            if (t.removed) return t;
-            const [ballots, replies] = await Promise.all([
-                listChatterBallotsForTopic(t.id),
-                listChatterReplies(t.id),
-            ]);
-            const participantIds = new Set([
-                ...ballots.map((b) => b.userId),
-                ...replies.map((r) => r.authorId),
-            ]);
-            if (shouldAutoExpire(t.createdAt, participantIds)) {
-                const updated: ChatterTopic = { ...t, removed: true, removedReason: AUTO_EXPIRE_REASON };
-                await saveChatterTopic(updated);
-                return updated;
-            }
-            return t;
-        })
-    );
-    return results;
+    return snap.docs.map((d) => d.data() as ChatterTopic);
 }
 
 export async function saveChatterReply(reply: ChatterReply): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.CHATTER_REPLIES, reply.id), stripUndefined(reply));
+    await setDoc(doc(db, COLLECTIONS.CHATTER_REPLIES, reply.id), reply);
 }
 
 export async function listChatterReplies(topicId: string): Promise<ChatterReply[]> {
@@ -278,65 +184,6 @@ export async function listChatterReplies(topicId: string): Promise<ChatterReply[
     const q = query(collection(db, COLLECTIONS.CHATTER_REPLIES), where('topicId', '==', topicId));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as ChatterReply);
-}
-
-export async function deleteChatterReply(replyId: string): Promise<void> {
-    await ready();
-    await deleteDoc(doc(db, COLLECTIONS.CHATTER_REPLIES, replyId));
-}
-
-// ---------- Chatter ballots (agree/oppose on the topic itself) ----------
-
-export async function saveChatterBallot(ballot: ChatterBallot): Promise<void> {
-    await ready();
-    await setDoc(doc(db, COLLECTIONS.CHATTER_BALLOTS, ballot.id), stripUndefined(ballot));
-}
-
-export async function listChatterBallotsForTopic(topicId: string): Promise<ChatterBallot[]> {
-    await ready();
-    const q = query(collection(db, COLLECTIONS.CHATTER_BALLOTS), where('topicId', '==', topicId));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as ChatterBallot);
-}
-
-export async function getUserChatterBallot(topicId: string, userId: string): Promise<ChatterBallot | null> {
-    await ready();
-    const snap = await getDoc(doc(db, COLLECTIONS.CHATTER_BALLOTS, `${topicId}:${userId}`));
-    return snap.exists() ? (snap.data() as ChatterBallot) : null;
-}
-
-// ---------- Reports (檢舉) ----------
-
-export async function saveReport(report: Report): Promise<void> {
-    await ready();
-    await setDoc(doc(db, COLLECTIONS.REPORTS, report.id), stripUndefined(report));
-}
-
-export async function getUserReport(
-    targetKind: ReportTargetKind,
-    targetId: string,
-    reporterId: string
-): Promise<Report | null> {
-    await ready();
-    const snap = await getDoc(doc(db, COLLECTIONS.REPORTS, `${targetKind}:${targetId}:${reporterId}`));
-    return snap.exists() ? (snap.data() as Report) : null;
-}
-
-export async function listReportsForTarget(targetKind: ReportTargetKind, targetId: string): Promise<Report[]> {
-    await ready();
-    const q = query(
-        collection(db, COLLECTIONS.REPORTS),
-        where('targetKind', '==', targetKind),
-        where('targetId', '==', targetId)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as Report);
-}
-
-export async function listAllReports(): Promise<Report[]> {
-    await ready();
-    const snap = await getDocs(collection(db, COLLECTIONS.REPORTS));
-    return snap.docs.map((d) => d.data() as Report);
 }
 
 // ---------- Moderation ----------
@@ -352,7 +199,7 @@ export interface ModerationRecord {
 
 export async function saveModeration(record: ModerationRecord): Promise<void> {
     await ready();
-    await setDoc(doc(db, COLLECTIONS.MODERATION, record.userId), stripUndefined(record));
+    await setDoc(doc(db, COLLECTIONS.MODERATION, record.userId), record);
 }
 
 export async function listModeration(): Promise<ModerationRecord[]> {
@@ -365,23 +212,4 @@ export async function getModeration(userId: string): Promise<ModerationRecord | 
     await ready();
     const snap = await getDoc(doc(db, COLLECTIONS.MODERATION, userId));
     return snap.exists() ? (snap.data() as ModerationRecord) : null;
-}
-
-// ---------- Posting rules (版規) ----------
-
-const RULES_DOC_ID = 'current';
-
-export async function getPostingRules(): Promise<PostingRules> {
-    await ready();
-    const snap = await getDoc(doc(db, COLLECTIONS.SETTINGS, RULES_DOC_ID));
-    if (snap.exists()) return snap.data() as PostingRules;
-    // No rules saved yet — return the built-in default without writing it,
-    // so the first admin to open 系統設置 sees the default pre-filled and
-    // can edit/save it explicitly.
-    return { id: 'current', content: DEFAULT_POSTING_RULES_CONTENT, updatedAt: 0 };
-}
-
-export async function savePostingRules(rules: PostingRules): Promise<void> {
-    await ready();
-    await setDoc(doc(db, COLLECTIONS.SETTINGS, RULES_DOC_ID), stripUndefined(rules));
 }

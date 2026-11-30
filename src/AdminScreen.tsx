@@ -4,8 +4,6 @@ import { saveOrganization, describeError } from './storage';
 import { EmptyState, ErrorBanner } from './Common';
 import { PersonalInfoTab } from './PersonalInfoTab';
 import { ModerationTab } from './ModerationTab';
-import { ReportReviewTab } from './ReportReviewTab';
-import { PostingRulesTab } from './PostingRulesTab';
 import { AdSlot } from './AdSlot';
 
 interface AdminScreenProps {
@@ -17,7 +15,7 @@ interface AdminScreenProps {
 }
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({ profile, organizations, onBack, onProfileUpdate, onOrgsUpdated }) => {
-    const [tab, setTab] = useState<'personal' | 'moderation' | 'orgAdmins' | 'reports' | 'rules'>('personal');
+    const [tab, setTab] = useState<'personal' | 'moderation' | 'orgAdmins'>('personal');
 
     return (
         <div style={styles.page}>
@@ -42,16 +40,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ profile, organizations
                         組織管理員推派
                     </button>
                 )}
-                {profile.isAdmin && (
-                    <button type="button" style={tab === 'reports' ? styles.tabActive : styles.tab} onClick={() => setTab('reports')}>
-                        檢舉審核
-                    </button>
-                )}
-                {profile.isAdmin && (
-                    <button type="button" style={tab === 'rules' ? styles.tabActive : styles.tab} onClick={() => setTab('rules')}>
-                        版規設定
-                    </button>
-                )}
             </div>
 
             {tab === 'personal' && <PersonalInfoTab profile={profile} onProfileUpdate={onProfileUpdate} />}
@@ -59,8 +47,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ profile, organizations
             {tab === 'orgAdmins' && profile.isAdmin && (
                 <OrgAdminTab organizations={organizations} onOrgsUpdated={onOrgsUpdated} />
             )}
-            {tab === 'reports' && profile.isAdmin && <ReportReviewTab />}
-            {tab === 'rules' && profile.isAdmin && <PostingRulesTab profile={profile} />}
             <AdSlot label="廣告" height={90} />
         </div>
     );

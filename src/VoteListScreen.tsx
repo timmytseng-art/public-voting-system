@@ -25,7 +25,6 @@ export const VoteListScreen: React.FC<VoteListScreenProps> = ({ mode, topics, pr
 
     const visible = topics.filter((t) => {
         const isEnded = t.endAt <= now;
-        if (t.removed) return false;
         if (mode === 'active' && isEnded) return false;
         if (mode === 'ended' && !isEnded) return false;
         if (t.visibility === 'members' && !myOrgIds.has(t.organizationId || '')) return false;

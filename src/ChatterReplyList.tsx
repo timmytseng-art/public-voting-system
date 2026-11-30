@@ -28,10 +28,9 @@ interface ChatterReplyListProps {
     loading: boolean;
     currentUserId: string;
     onReact: (reply: ChatterReply, kind: 'like' | 'dislike') => void;
-    onDelete?: (replyId: string) => void;
 }
 
-export const ChatterReplyList: React.FC<ChatterReplyListProps> = ({ replies, loading, currentUserId, onReact, onDelete }) => {
+export const ChatterReplyList: React.FC<ChatterReplyListProps> = ({ replies, loading, currentUserId, onReact }) => {
     if (loading) return <LoadingState />;
     if (replies.length === 0) return <EmptyState title="尚無回覆內容" />;
 
@@ -42,11 +41,6 @@ export const ChatterReplyList: React.FC<ChatterReplyListProps> = ({ replies, loa
                     <div style={styles.replyMetaRow}>
                         <span style={styles.replyAuthor}>{r.authorName}</span>
                         <span style={styles.cardMeta}>{formatDate(r.createdAt)}</span>
-                        {onDelete && (
-                            <button type="button" style={styles.deleteBtn} onClick={() => onDelete(r.id)}>
-                                刪除
-                            </button>
-                        )}
                     </div>
                     <div style={styles.replyContentLabel}>回覆內容</div>
                     <div style={styles.replyContent}>{r.content}</div>
@@ -120,16 +114,5 @@ const styles: Record<string, React.CSSProperties> = {
     cardMeta: { fontSize: '12px', color: '#6b7280' },
     replyContentLabel: { fontSize: '11px', color: '#9ca3af', marginTop: '8px' },
     replyContent: { fontSize: '13.5px', color: '#374151', margin: '2px 0 10px', lineHeight: 1.6 },
-    deleteBtn: {
-        flexShrink: 0,
-        padding: '3px 9px',
-        fontSize: '11.5px',
-        fontWeight: 600,
-        border: '1px solid #fecaca',
-        borderRadius: '6px',
-        backgroundColor: '#fef2f2',
-        color: '#b91c1c',
-        cursor: 'pointer',
-    },
     ...reactButtonStyles,
 };

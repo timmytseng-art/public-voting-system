@@ -3,8 +3,6 @@ import type { ChatterCategory, ChatterTopic, UserProfile } from './types';
 import { EmptyState } from './Common';
 import { AdSlot } from './AdSlot';
 import { isCurrentlyRestricted } from './permissions';
-import { LinkOnlyField } from './AttachmentFields';
-import { RulesAgreementModal } from './RulesAgreementModal';
 
 const CATEGORIES: ChatterCategory[] = ['民生議題', '教育議題', '消費議題', '政治議題', '其它議題'];
 
@@ -42,7 +40,7 @@ interface ChatterListScreenProps {
     category: ChatterCategory;
     topics: ChatterTopic[];
     profile: UserProfile;
-    onCreate: (title: string, content: string, endAt: number, linkUrl?: string) => Promise<void>;
+    onCreate: (title: string, content: string, endAt: number) => Promise<void>;
     onOpen: (topicId: string) => void;
     onBack: () => void;
 }
@@ -58,23 +56,21 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
     const [showCompose, setShowCompose] = useState(false);
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
-    const [linkUrl, setLinkUrl] = useState('');
     const [endDate, setEndDate] = useState(() => {
         const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
         return d.toISOString().slice(0, 16);
     });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [showRules, setShowRules] = useState(false);
 
-    const sorted = [...topics.filter((t) => !t.removed)].sort((a, b) => {
+    const sorted = [...topics].sort((a, b) => {
         if (b.participantIds.length !== a.participantIds.length) {
             return b.participantIds.length - a.participantIds.length;
         }
         return b.createdAt - a.createdAt;
     });
 
-    const validateAndOpenRules = () => {
+    const handleCreate = async () => {
         if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法發表議題。');
             return;
@@ -92,19 +88,12 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
             setError('截止日期必須晚於現在');
             return;
         }
-        setError(null);
-        setShowRules(true);
-    };
-
-    const handleCreate = async () => {
-        const endAt = new Date(endDate).getTime();
         setBusy(true);
         setError(null);
         try {
-            await onCreate(title.trim(), content.trim(), endAt, linkUrl.trim() || undefined);
+            await onCreate(title.trim(), content.trim(), endAt);
             setTitle('');
             setContent('');
-            setLinkUrl('');
             setShowCompose(false);
         } finally {
             setBusy(false);
@@ -144,21 +133,10 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
                     <input style={styles.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="請輸入議題標題" />
                     <label style={styles.label}>議題內容</label>
                     <textarea style={styles.textarea} rows={4} value={content} onChange={(e) => setContent(e.target.value)} placeholder="請輸入議題內容" />
-                    <LinkOnlyField linkUrl={linkUrl} onLinkChange={setLinkUrl} />
-                    <div style={styles.hintText}>提醒:議題發起超過10日,若參與人數(投票+留言)未達30人,將由系統自動撤除。</div>
-                    <button type="button" style={styles.primaryBtn} onClick={validateAndOpenRules} disabled={busy}>
+                    <button type="button" style={styles.primaryBtn} onClick={handleCreate} disabled={busy}>
                         {busy ? '發佈中...' : '發佈議題'}
                     </button>
                 </div>
-            )}
-            {showRules && (
-                <RulesAgreementModal
-                    onAgree={() => {
-                        setShowRules(false);
-                        handleCreate();
-                    }}
-                    onCancel={() => setShowRules(false)}
-                />
             )}
 
             {sorted.length === 0 ? (

@@ -1,14 +1,11 @@
 import React from 'react';
 import type { UserProfile, ViewName } from './types';
 import { isCurrentlyRestricted, formatRestrictionUntil } from './permissions';
-import { isGoogleSignedIn, signOutGoogle } from './firebase';
 
 interface NavBarProps {
     profile: UserProfile;
     current: ViewName;
     onNavigate: (view: ViewName) => void;
-    onRequestGoogleSignIn: () => void;
-    onSignedOut: () => void;
 }
 
 const NAV_ITEMS: { key: ViewName; label: string }[] = [
@@ -18,20 +15,13 @@ const NAV_ITEMS: { key: ViewName; label: string }[] = [
     { key: 'admin', label: '系統設置' },
 ];
 
-export const NavBar: React.FC<NavBarProps> = ({ profile, current, onNavigate, onRequestGoogleSignIn, onSignedOut }) => {
+export const NavBar: React.FC<NavBarProps> = ({ profile, current, onNavigate }) => {
     const isTopLevel = (key: ViewName) => {
         if (key === 'home') return current === 'home' || current === 'activeVotes' || current === 'endedVotes' || current === 'createVote' || current === 'voteDetail';
         if (key === 'organizations') return current === 'organizations' || current === 'orgDetail' || current === 'orgThread';
         if (key === 'chatter') return current === 'chatter' || current === 'chatterList' || current === 'chatterDetail';
         if (key === 'admin') return current === 'admin';
         return false;
-    };
-
-    const signedIn = isGoogleSignedIn();
-
-    const handleSignOut = async () => {
-        await signOutGoogle();
-        onSignedOut();
     };
 
     return (
@@ -62,15 +52,6 @@ export const NavBar: React.FC<NavBarProps> = ({ profile, current, onNavigate, on
                     {profile.displayName} · {profile.city}
                     {profile.district}
                 </span>
-                {signedIn ? (
-                    <button type="button" style={styles.authBtn} onClick={handleSignOut}>
-                        登出
-                    </button>
-                ) : (
-                    <button type="button" style={styles.authBtnPrimary} onClick={onRequestGoogleSignIn}>
-                        Google 登入
-                    </button>
-                )}
             </div>
         </div>
     );
@@ -142,25 +123,5 @@ const styles: Record<string, React.CSSProperties> = {
         border: '1px solid #fecaca',
         borderRadius: '4px',
         padding: '2px 8px',
-    },
-    authBtn: {
-        padding: '6px 14px',
-        fontSize: '12.5px',
-        fontWeight: 600,
-        border: '1px solid #d1d5db',
-        borderRadius: '6px',
-        backgroundColor: '#fff',
-        color: '#4b5563',
-        cursor: 'pointer',
-    },
-    authBtnPrimary: {
-        padding: '6px 14px',
-        fontSize: '12.5px',
-        fontWeight: 600,
-        border: 'none',
-        borderRadius: '6px',
-        backgroundColor: '#2563eb',
-        color: '#fff',
-        cursor: 'pointer',
     },
 };
