@@ -1,0 +1,119 @@
+import React from 'react';
+import type { Organization, UserProfile, VoteTopic } from './types';
+import { EmptyState } from './Common';
+import { AdSlot } from './AdSlot';
+
+interface VoteListScreenProps {
+    mode: 'active' | 'ended';
+    topics: VoteTopic[];
+    profile: UserProfile;
+    organizations: Organization[];
+    onOpen: (topicId: string) => void;
+    onBack: () => void;
+}
+
+function formatDate(ts: number): string {
+    const d = new Date(ts);
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(
+        d.getMinutes()
+    ).padStart(2, '0')}`;
+}
+
+export const VoteListScreen: React.FC<VoteListScreenProps> = ({ mode, topics, profile, organizations, onOpen, onBack }) => {
+    const now = Date.now();
+    const myOrgIds = new Set(profile.joinedOrgs || []);
+
+    const visible = topics.filter((t) => {
+        const isEnded = t.endAt <= now;
+        if (t.removed) return false;
+        if (mode === 'active' && isEnded) return false;
+        if (mode === 'ended' && !isEnded) return false;
+        if (t.visibility === 'members' && !myOrgIds.has(t.organizationId || '')) return false;
+        return true;
+    });
+
+    const orgName = (id?: string) => organizations.find((o) => o.id === id)?.name || '組織';
+
+    return (
+        <div style={styles.page}>
+            <div style={styles.headerRow}>
+                <h1 style={styles.heading}>{mode === 'active' ? '進行中投票議題' : '已結束議題列表'}</h1>
+                <button type="button" style={styles.secondaryBtn} onClick={onBack}>
+                    回首頁
+                </button>
+            </div>
+
+            {visible.length === 0 ? (
+                <EmptyState title={mode === 'active' ? '目前沒有進行中的投票議題' : '尚無已結束的議題'} />
+            ) : (
+                <div style={styles.list}>
+                    {visible.map((t) => (
+                        <button type="button" key={t.id} style={styles.card} onClick={() => onOpen(t.id)}>
+                            <div style={styles.cardTop}>
+                                <span style={t.visibility === 'public' ? styles.tagPublic : styles.tagMembers}>
+                                    {t.visibility === 'public' ? '開放' : `僅成員 · ${orgName(t.organizationId)}`}
+                                </span>
+                                <span style={styles.date}>
+                                    {mode === 'active' ? `截止:${formatDate(t.endAt)}` : `已於 ${formatDate(t.endAt)} 結束`}
+                                </span>
+                            </div>
+                            <div style={styles.cardTitle}>{t.title}</div>
+                            <div style={styles.cardMeta}>
+                                發起人:{t.creatorName} · 項目數:{t.options.length}
+                            </div>
+                        </button>
+                    ))}
+                </div>
+            )}
+            <AdSlot label="廣告" height={90} />
+        </div>
+    );
+};
+
+const styles: Record<string, React.CSSProperties> = {
+    page: { padding: '28px 24px 60px', maxWidth: '760px', margin: '0 auto' },
+    headerRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' },
+    heading: { fontSize: '20px', fontWeight: 700, color: '#1a1d23', margin: 0 },
+    secondaryBtn: {
+        padding: '8px 14px',
+        fontSize: '13px',
+        fontWeight: 600,
+        border: '1px solid #d1d5db',
+        borderRadius: '6px',
+        backgroundColor: '#fff',
+        color: '#374151',
+        cursor: 'pointer',
+    },
+    list: { display: 'flex', flexDirection: 'column', gap: '10px' },
+    card: {
+        textAlign: 'left',
+        padding: '16px',
+        borderRadius: '8px',
+        border: '1px solid #e2e4e9',
+        backgroundColor: '#fff',
+        cursor: 'pointer',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '6px',
+    },
+    cardTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' },
+    tagPublic: {
+        fontSize: '11.5px',
+        fontWeight: 600,
+        color: '#15803d',
+        backgroundColor: '#dcfce7',
+        borderRadius: '4px',
+        padding: '2px 8px',
+    },
+    tagMembers: {
+        fontSize: '11.5px',
+        fontWeight: 600,
+        color: '#b45309',
+        backgroundColor: '#fef3c7',
+        borderRadius: '4px',
+        padding: '2px 8px',
+    },
+    date: { fontSize: '12px', color: '#6b7280' },
+    cardTitle: { fontSize: '15px', fontWeight: 600, color: '#1a1d23' },
+    cardMeta: { fontSize: '12.5px', color: '#6b7280' },
+};
