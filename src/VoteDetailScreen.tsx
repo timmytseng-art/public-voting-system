@@ -1,0 +1,261 @@
+import React, { useEffect, useState } from 'react';
+import type { Organization, UserProfile, VoteBallot, VoteTopic } from './types';
+import { getUserBallot, listBallotsForTopic, saveBallot, describeError } from './storage';
+import { LoadingState, ErrorBanner } from './Common';
+import { AdSlot } from './AdSlot';
+
+interface VoteDetailScreenProps {
+    topic: VoteTopic;
+    profile: UserProfile;
+    organizations: Organization[];
+    onBack: () => void;
+}
+
+function formatDate(ts: number): string {
+    const d = new Date(ts);
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(
+        d.getMinutes()
+    ).padStart(2, '0')}`;
+}
+
+export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profile, organizations, onBack }) => {
+    const [ballots, setBallots] = useState<VoteBallot[]>([]);
+    const [myBallot, setMyBallot] = useState<VoteBallot | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [submitting, setSubmitting] = useState(false);
+    const [selectedOption, setSelectedOption] = useState<string>(topic.options[0]?.id || '');
+    const [selectedStance, setSelectedStance] = useState<'agree' | 'oppose'>('agree');
+
+    const isEnded = topic.endAt <= Date.now();
+    const orgName = organizations.find((o) => o.id === topic.organizationId)?.name;
+
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const [allBallots, mine] = await Promise.all([
+                listBallotsForTopic(topic.id),
+                getUserBallot(topic.id, profile.userId),
+            ]);
+            setBallots(allBallots);
+            setMyBallot(mine);
+            if (mine) {
+                setSelectedOption(mine.optionId);
+                setSelectedStance(mine.stance);
+            }
+        } catch (e) {
+            setError(describeError(e));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        load();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [topic.id]);
+
+    const handleVote = async () => {
+        if (isEnded) return;
+        setSubmitting(true);
+        setError(null);
+        try {
+            const ballot: VoteBallot = {
+                id: `${topic.id}:${profile.userId}`,
+                topicId: topic.id,
+                userId: profile.userId,
+                optionId: selectedOption,
+                stance: selectedStance,
+                createdAt: Date.now(),
+            };
+            await saveBallot(ballot);
+            await load();
+        } catch (e) {
+            setError(describeError(e));
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const tally: Record<string, { agree: number; oppose: number }> = {};
+    for (const opt of topic.options) tally[opt.id] = { agree: 0, oppose: 0 };
+    for (const b of ballots) {
+        if (tally[b.optionId]) tally[b.optionId][b.stance]++;
+    }
+    const totalVotes = ballots.length;
+
+    return (
+        <div style={styles.page}>
+            <button type="button" style={styles.backLink} onClick={onBack}>
+                ← 回首頁
+            </button>
+
+            {error && <ErrorBanner message={error} />}
+
+            <div style={styles.headerRow}>
+                <span style={topic.visibility === 'public' ? styles.tagPublic : styles.tagMembers}>
+                    {topic.visibility === 'public' ? '開放投票' : `僅成員可見 · ${orgName || ''}`}
+                </span>
+                <span style={isEnded ? styles.statusEnded : styles.statusActive}>{isEnded ? '已結束' : '進行中'}</span>
+            </div>
+
+            <h1 style={styles.title}>{topic.title}</h1>
+            {topic.description && <p style={styles.description}>{topic.description}</p>}
+
+            <div style={styles.metaRow}>
+                <span>發起人:{topic.creatorName}</span>
+                <span>發起:{formatDate(topic.startAt)}</span>
+                <span>截止:{formatDate(topic.endAt)}</span>
+                <span>總投票數:{totalVotes}</span>
+            </div>
+
+            {loading ? (
+                <LoadingState label="載入投票資料中..." />
+            ) : (
+                <div style={styles.optionList}>
+                    {topic.options.map((opt) => {
+                        const counts = tally[opt.id];
+                        const optTotal = counts.agree + counts.oppose;
+                        const agreePct = optTotal > 0 ? Math.round((counts.agree / optTotal) * 100) : 0;
+                        return (
+                            <div key={opt.id} style={styles.optionCard}>
+                                <div style={styles.optionTop}>
+                                    <label style={styles.optionLabel}>
+                                        <input
+                                            type="radio"
+                                            name="vote-option"
+                                            checked={selectedOption === opt.id}
+                                            onChange={() => setSelectedOption(opt.id)}
+                                            disabled={isEnded || !!myBallot}
+                                        />
+                                        {opt.label}
+                                    </label>
+                                    <span style={styles.optionCount}>
+                                        同意 {counts.agree} · 反對 {counts.oppose}
+                                    </span>
+                                </div>
+                                <div style={styles.barTrack}>
+                                    <div style={{ ...styles.barFillAgree, width: `${agreePct}%` }} />
+                                </div>
+                            </div>
+                        );
+                    })}
+
+                    {!isEnded && !myBallot && (
+                        <div style={styles.stanceRow}>
+                            <span style={styles.stanceLabel}>您的立場:</span>
+                            <label style={styles.radioLabel}>
+                                <input
+                                    type="radio"
+                                    checked={selectedStance === 'agree'}
+                                    onChange={() => setSelectedStance('agree')}
+                                />
+                                同意
+                            </label>
+                            <label style={styles.radioLabel}>
+                                <input
+                                    type="radio"
+                                    checked={selectedStance === 'oppose'}
+                                    onChange={() => setSelectedStance('oppose')}
+                                />
+                                反對
+                            </label>
+                        </div>
+                    )}
+
+                    {isEnded ? (
+                        <div style={styles.hintBox}>此議題已結束,無法再投票。</div>
+                    ) : myBallot ? (
+                        <div style={styles.hintBox}>
+                            您已針對「{topic.options.find((o) => o.id === myBallot.optionId)?.label}」投下
+                            {myBallot.stance === 'agree' ? '同意' : '反對'}票。
+                        </div>
+                    ) : (
+                        <button type="button" style={styles.primaryBtn} onClick={handleVote} disabled={submitting}>
+                            {submitting ? '送出中...' : '送出投票'}
+                        </button>
+                    )}
+                </div>
+            )}
+            <AdSlot label="廣告" height={90} />
+        </div>
+    );
+};
+
+const styles: Record<string, React.CSSProperties> = {
+    page: { padding: '28px 24px 60px', maxWidth: '680px', margin: '0 auto' },
+    backLink: {
+        border: 'none',
+        backgroundColor: 'transparent',
+        color: '#2563eb',
+        fontSize: '13px',
+        cursor: 'pointer',
+        padding: 0,
+        marginBottom: '16px',
+    },
+    headerRow: { display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' },
+    tagPublic: {
+        fontSize: '11.5px',
+        fontWeight: 600,
+        color: '#15803d',
+        backgroundColor: '#dcfce7',
+        borderRadius: '4px',
+        padding: '2px 8px',
+    },
+    tagMembers: {
+        fontSize: '11.5px',
+        fontWeight: 600,
+        color: '#b45309',
+        backgroundColor: '#fef3c7',
+        borderRadius: '4px',
+        padding: '2px 8px',
+    },
+    statusActive: {
+        fontSize: '11.5px',
+        fontWeight: 600,
+        color: '#1d4ed8',
+        backgroundColor: '#dbeafe',
+        borderRadius: '4px',
+        padding: '2px 8px',
+    },
+    statusEnded: {
+        fontSize: '11.5px',
+        fontWeight: 600,
+        color: '#4b5563',
+        backgroundColor: '#f3f4f6',
+        borderRadius: '4px',
+        padding: '2px 8px',
+    },
+    title: { fontSize: '20px', fontWeight: 700, color: '#1a1d23', margin: '0 0 8px' },
+    description: { fontSize: '13.5px', color: '#4b5563', lineHeight: 1.6, margin: '0 0 12px' },
+    metaRow: { display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '12.5px', color: '#6b7280', marginBottom: '20px' },
+    optionList: { display: 'flex', flexDirection: 'column', gap: '12px' },
+    optionCard: { border: '1px solid #e2e4e9', borderRadius: '8px', padding: '14px', backgroundColor: '#fff' },
+    optionTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' },
+    optionLabel: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: '#1a1d23' },
+    optionCount: { fontSize: '12.5px', color: '#6b7280' },
+    barTrack: { height: '8px', backgroundColor: '#fee2e2', borderRadius: '4px', overflow: 'hidden' },
+    barFillAgree: { height: '100%', backgroundColor: '#22c55e' },
+    stanceRow: { display: 'flex', alignItems: 'center', gap: '14px', marginTop: '4px' },
+    stanceLabel: { fontSize: '13.5px', fontWeight: 600, color: '#374151' },
+    radioLabel: { fontSize: '13.5px', color: '#374151', display: 'flex', alignItems: 'center', gap: '5px' },
+    hintBox: {
+        backgroundColor: '#f9fafb',
+        border: '1px solid #e2e4e9',
+        color: '#4b5563',
+        borderRadius: '6px',
+        padding: '12px',
+        fontSize: '13px',
+    },
+    primaryBtn: {
+        padding: '12px',
+        fontSize: '14px',
+        fontWeight: 600,
+        border: 'none',
+        borderRadius: '6px',
+        backgroundColor: '#2563eb',
+        color: '#fff',
+        cursor: 'pointer',
+    },
+};
