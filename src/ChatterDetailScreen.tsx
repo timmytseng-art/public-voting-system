@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import type { ChatterReply, ChatterTopic, UserProfile } from './types';
-import { listChatterReplies, saveChatterReply, saveChatterTopic, describeError } from './storage';
-import { isCurrentlyRestricted } from './permissions';
+import type { ChatterBallot, ChatterReply, ChatterTopic, UserProfile } from './types';
+import {
+    listChatterReplies,
+    saveChatterReply,
+    saveChatterTopic,
+    deleteChatterReply,
+    getUserChatterBallot,
+    listChatterBallotsForTopic,
+    saveChatterBallot,
+    describeError,
+} from './storage';
+import { isCurrentlyRestricted, canModerateTopic } from './permissions';
 import { ErrorBanner } from './Common';
 import { ChatterReplyList, ThumbIcon } from './ChatterReplyList';
+import { LinkDisplay } from './LinkDisplay';
 import { AdSlot } from './AdSlot';
+import { ReportButton } from './ReportButton';
 
 function formatDate(ts: number): string {
     const d = new Date(ts);
@@ -26,6 +37,11 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
     const [error, setError] = useState<string | null>(null);
     const [content, setContent] = useState('');
     const [busy, setBusy] = useState(false);
+    const [ballots, setBallots] = useState<ChatterBallot[]>([]);
+    const [myBallot, setMyBallot] = useState<ChatterBallot | null>(null);
+    const [selectedStance, setSelectedStance] = useState<'agree' | 'oppose'>('agree');
+    const [votingBusy, setVotingBusy] = useState(false);
+    const [withdrawing, setWithdrawing] = useState(false);
 
     const isEnded = topic.endAt <= Date.now();
 
@@ -34,6 +50,13 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
         setError(null);
         try {
             setReplies(await listChatterReplies(topic.id));
+            const [allBallots, mine] = await Promise.all([
+                listChatterBallotsForTopic(topic.id),
+                getUserChatterBallot(topic.id, profile.userId),
+            ]);
+            setBallots(allBallots);
+            setMyBallot(mine);
+            if (mine) setSelectedStance(mine.stance);
         } catch (e) {
             setError(describeError(e));
         } finally {
@@ -125,6 +148,59 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
         }
     };
 
+    const canModerate = canModerateTopic(profile, topic.authorId);
+
+    const handleWithdraw = async () => {
+        if (!window.confirm('確定要撤除這個議題嗎?撤除後所有人都看不到此議題。')) return;
+        setWithdrawing(true);
+        setError(null);
+        try {
+            const updated: ChatterTopic = { ...topic, removed: true, removedReason: '發起人已撤除此議題。' };
+            await saveChatterTopic(updated);
+            onTopicUpdated(updated);
+        } catch (e) {
+            setError(describeError(e));
+        } finally {
+            setWithdrawing(false);
+        }
+    };
+
+    const handleDeleteReply = async (replyId: string) => {
+        try {
+            await deleteChatterReply(replyId);
+            await load();
+        } catch (e) {
+            setError(describeError(e));
+        }
+    };
+
+    const handleVote = async () => {
+        if (isCurrentlyRestricted(profile) || isEnded || myBallot) return;
+        setVotingBusy(true);
+        setError(null);
+        try {
+            const ballot: ChatterBallot = {
+                id: `${topic.id}:${profile.userId}`,
+                topicId: topic.id,
+                userId: profile.userId,
+                stance: selectedStance,
+                createdAt: Date.now(),
+            };
+            await saveChatterBallot(ballot);
+            await addParticipant();
+            await load();
+        } catch (e) {
+            setError(describeError(e));
+        } finally {
+            setVotingBusy(false);
+        }
+    };
+
+    const agreeCount = ballots.filter((b) => b.stance === 'agree').length;
+    const opposeCount = ballots.filter((b) => b.stance === 'oppose').length;
+    const totalVotes = ballots.length;
+    const agreePct = totalVotes > 0 ? Math.round((agreeCount / totalVotes) * 100) : 0;
+
     return (
         <div style={styles.page}>
             <button type="button" style={styles.backLink} onClick={onBack}>
@@ -133,10 +209,22 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
 
             {error && <ErrorBanner message={error} />}
 
+            {topic.removed && (
+                <div style={styles.removedBox}>
+                    此議題已被撤除{topic.removedReason ? `:${topic.removedReason}` : ''}
+                </div>
+            )}
+
             <div style={styles.headerRow}>
                 <span style={styles.categoryTag}>{topic.category}</span>
                 <span style={isEnded ? styles.statusEnded : styles.statusActive}>{isEnded ? '已結束' : '進行中'}</span>
                 <span style={styles.endDateTag}>結束日期:{formatDate(topic.endAt)}</span>
+                <ReportButton targetKind="chatter" targetId={topic.id} profile={profile} />
+                {canModerate && !topic.removed && (
+                    <button type="button" style={styles.withdrawBtn} onClick={handleWithdraw} disabled={withdrawing}>
+                        {withdrawing ? '撤除中...' : '撤除議題'}
+                    </button>
+                )}
             </div>
 
             <h1 style={styles.title}>{topic.title}</h1>
@@ -164,6 +252,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
                 <div style={styles.publishContentBlock}>
                     <span style={styles.publishLabel}>議題內容</span>
                     <p style={styles.content}>{topic.content}</p>
+                    <LinkDisplay url={topic.linkUrl} />
                     <div style={styles.reactRow}>
                         <button
                             type="button"
@@ -183,11 +272,50 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
                 </div>
             </div>
 
+            <div style={styles.voteCard}>
+                <div style={styles.voteTitleRow}>
+                    <span style={styles.voteTitle}>同意 / 反對投票</span>
+                    <span style={styles.voteCount}>同意{agreeCount}/反對{opposeCount}</span>
+                </div>
+                <div style={styles.barTrack}>
+                    <div style={{ ...styles.barFillAgree, width: `${agreePct}%` }} />
+                </div>
+                {isEnded ? (
+                    <div style={styles.hintBox}>此議題已結束,無法再投票。</div>
+                ) : myBallot ? (
+                    <div style={styles.hintBox}>您已投下{myBallot.stance === 'agree' ? '同意' : '反對'}票。</div>
+                ) : isCurrentlyRestricted(profile) ? (
+                    <div style={styles.hintBox}>您目前僅能觀看,無法投票。</div>
+                ) : (
+                    <>
+                        <div style={styles.stanceRow}>
+                            <label style={styles.radioLabel}>
+                                <input type="radio" checked={selectedStance === 'agree'} onChange={() => setSelectedStance('agree')} />
+                                同意
+                            </label>
+                            <label style={styles.radioLabel}>
+                                <input type="radio" checked={selectedStance === 'oppose'} onChange={() => setSelectedStance('oppose')} />
+                                反對
+                            </label>
+                        </div>
+                        <button type="button" style={styles.primaryBtnVote} onClick={handleVote} disabled={votingBusy}>
+                            {votingBusy ? '送出中...' : '送出投票'}
+                        </button>
+                    </>
+                )}
+            </div>
+
             <h2 style={styles.subHeading}>
                 回覆內容 <span style={styles.replyCount}>({replies.length})</span>
             </h2>
 
-            <ChatterReplyList replies={replies} loading={loading} currentUserId={profile.userId} onReact={handleReact} />
+            <ChatterReplyList
+                replies={replies}
+                loading={loading}
+                currentUserId={profile.userId}
+                onReact={handleReact}
+                onDelete={canModerate ? handleDeleteReply : undefined}
+            />
 
             {!isCurrentlyRestricted(profile) && !isEnded && (
                 <div style={styles.composeBox}>
@@ -314,5 +442,48 @@ const styles: Record<string, React.CSSProperties> = {
         borderRadius: '6px',
         padding: '12px',
         fontSize: '13px',
+    },
+    removedBox: {
+        backgroundColor: '#fef2f2',
+        border: '1px solid #fecaca',
+        color: '#b91c1c',
+        borderRadius: '6px',
+        padding: '10px 12px',
+        fontSize: '13px',
+        marginBottom: '14px',
+    },
+    withdrawBtn: {
+        padding: '4px 10px',
+        fontSize: '12px',
+        fontWeight: 600,
+        border: '1px solid #fecaca',
+        borderRadius: '999px',
+        backgroundColor: '#fff',
+        color: '#b91c1c',
+        cursor: 'pointer',
+    },
+    voteCard: {
+        border: '1px solid #e2e4e9',
+        borderRadius: '8px',
+        backgroundColor: '#fff',
+        padding: '14px',
+        marginBottom: '18px',
+    },
+    voteTitleRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' },
+    voteTitle: { fontSize: '14px', fontWeight: 700, color: '#1a1d23' },
+    voteCount: { fontSize: '12.5px', color: '#6b7280' },
+    barTrack: { height: '8px', backgroundColor: '#fee2e2', borderRadius: '4px', overflow: 'hidden', marginBottom: '10px' },
+    barFillAgree: { height: '100%', backgroundColor: '#22c55e' },
+    stanceRow: { display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '10px' },
+    radioLabel: { fontSize: '13.5px', color: '#374151', display: 'flex', alignItems: 'center', gap: '5px' },
+    primaryBtnVote: {
+        padding: '9px 16px',
+        fontSize: '13.5px',
+        fontWeight: 600,
+        border: 'none',
+        borderRadius: '6px',
+        backgroundColor: '#2563eb',
+        color: '#fff',
+        cursor: 'pointer',
     },
 };

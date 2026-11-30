@@ -11,10 +11,13 @@ export type Occupation =
     | '退休'
     | '其他';
 
+export type Gender = '男' | '女' | '不透露';
+
 export interface UserProfile {
     userId: string; // stable anonymous id, generated once per browser
     displayName: string; // anonymous handle shown to others
     age: string; // age bracket, e.g. "18-24"
+    gender?: Gender;
     occupation: Occupation | string;
     city: string;
     district: string;
@@ -45,12 +48,18 @@ export interface VoteTopic {
     id: string;
     title: string; // 議題
     description?: string;
+    linkUrl?: string; // optional reference link
+    imageDataUrl?: string; // optional single attached image, compressed, stored inline
     visibility: VoteVisibility;
     organizationId?: string; // required when visibility === 'members'
     creatorId: string;
     creatorName: string;
     startAt: number; // 發起日期
     endAt: number; // 截止日期及時間
+    // Moderation / lifecycle (shared pattern across vote topics, chatter
+    // topics and org threads — see autoExpire.ts and ReportButton.tsx)
+    removed?: boolean;
+    removedReason?: string;
     options: VoteOption[]; // up to 5
     createdAt: number;
 }
@@ -81,12 +90,16 @@ export interface OrgThread {
     organizationId: string;
     title: string;
     content: string;
+    linkUrl?: string; // optional reference link
+    imageDataUrl?: string; // optional single attached image, compressed, stored inline
     authorId: string;
     authorName: string;
     createdAt: number;
     expiresAt: number; // auto-delete after 1 month
     deleted?: boolean;
     deletedReason?: string;
+    removed?: boolean; // removed by auto-expire (low participation) or admin after reports
+    removedReason?: string;
 }
 
 export interface OrgReply {
@@ -105,6 +118,7 @@ export interface ChatterTopic {
     category: ChatterCategory;
     title: string;
     content: string;
+    linkUrl?: string; // optional reference link — chatter supports link only, no image
     authorId: string;
     authorName: string;
     createdAt: number;
@@ -112,6 +126,19 @@ export interface ChatterTopic {
     participantIds: string[];
     likes?: string[];
     dislikes?: string[];
+    removed?: boolean;
+    removedReason?: string;
+}
+
+// A chatter topic can now also carry a vote, same agree/oppose model as
+// VoteTopic, while keeping its discussion/reply thread. A ballot document's
+// id is `${topicId}:${userId}`, same convention as VoteBallot.
+export interface ChatterBallot {
+    id: string; // `${topicId}:${userId}`
+    topicId: string;
+    userId: string;
+    stance: 'agree' | 'oppose';
+    createdAt: number;
 }
 
 export interface ChatterReply {
@@ -124,6 +151,33 @@ export interface ChatterReply {
     likes: string[];
     dislikes: string[];
 }
+
+// A report filed against any of the three topic kinds (vote / chatter /
+// org thread). Once a topic accumulates more than 10 distinct reporters,
+// it is surfaced to the system admin for manual review instead of being
+// auto-removed.
+export type ReportTargetKind = 'vote' | 'chatter' | 'orgThread';
+
+export interface Report {
+    id: string; // `${targetKind}:${targetId}:${reporterId}`
+    targetKind: ReportTargetKind;
+    targetId: string;
+    reporterId: string;
+    reason?: string;
+    createdAt: number;
+}
+
+// 版規 (community posting rules) — shown as a must-agree dialog before
+// starting any topic (vote / chatter / org thread). Editable by the
+// system admin in 系統設置; a single document holds the current text.
+export interface PostingRules {
+    id: 'current'; // singleton document id
+    content: string;
+    updatedAt: number;
+    updatedBy?: string;
+}
+
+export const DEFAULT_POSTING_RULES_CONTENT = '1. 不可人身攻擊。\n2. 言論必須合法。\n3. 不可洩漏他人個資及國家安全法令。';
 
 export type ViewName =
     | 'login'

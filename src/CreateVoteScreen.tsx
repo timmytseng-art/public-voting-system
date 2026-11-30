@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import type { Organization, UserProfile, VoteOption, VoteTopic, VoteVisibility } from './types';
 import { isCurrentlyRestricted } from './permissions';
+import { AttachmentFields } from './AttachmentFields';
+import { RulesAgreementModal } from './RulesAgreementModal';
 
 interface CreateVoteScreenProps {
     profile: UserProfile;
@@ -17,8 +19,11 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
     const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 16));
     const [endDate, setEndDate] = useState('');
     const [options, setOptions] = useState<string[]>(['同意', '反對']);
+    const [linkUrl, setLinkUrl] = useState('');
+    const [imageDataUrl, setImageDataUrl] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [showRules, setShowRules] = useState(false);
 
     const myOrgs = organizations.filter((o) => (profile.joinedOrgs || []).includes(o.id));
 
@@ -34,7 +39,7 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
         setOptions((prev) => prev.filter((_, i) => i !== idx));
     };
 
-    const handleSubmit = async () => {
+    const validateAndOpenRules = () => {
         if (isCurrentlyRestricted(profile)) {
             setError('您目前處於限制期間,無法發起投票。');
             return;
@@ -63,7 +68,15 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
             return;
         }
         setError(null);
+        setShowRules(true);
+    };
+
+    const handleSubmit = async () => {
+        setError(null);
         setSubmitting(true);
+        const cleanOptions = options.map((o) => o.trim()).filter(Boolean);
+        const startAt = new Date(startDate).getTime();
+        const endAt = new Date(endDate).getTime();
         const voteOptions: VoteOption[] = cleanOptions.map((label, i) => ({
             id: `opt_${i}_${Math.random().toString(36).slice(2, 8)}`,
             label,
@@ -72,6 +85,8 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
             id: `vote_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             title: title.trim(),
             description: description.trim() || undefined,
+            linkUrl: linkUrl.trim() || undefined,
+            imageDataUrl: imageDataUrl || undefined,
             visibility,
             organizationId: visibility === 'members' ? organizationId : undefined,
             creatorId: profile.userId,
@@ -92,11 +107,21 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
 
     return (
         <div style={styles.page}>
+            {showRules && (
+                <RulesAgreementModal
+                    onAgree={() => {
+                        setShowRules(false);
+                        handleSubmit();
+                    }}
+                    onCancel={() => setShowRules(false)}
+                />
+            )}
             <h1 style={styles.heading}>發起投票</h1>
 
             {restricted && (
                 <div style={styles.hintBox}>您目前處於限制期間,無法發起投票;若為已發起的投票,您仍可正常參與表決。</div>
             )}
+            <div style={styles.hintBox}>提醒:議題發起超過10日,若參與人數(投票+留言)未達30人,將由系統自動撤除。</div>
             {error && <div style={styles.errorBox}>{error}</div>}
 
             <label style={styles.label}>議題</label>
@@ -109,6 +134,14 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="補充議題背景或細節"
                 rows={3}
+            />
+
+            <AttachmentFields
+                linkUrl={linkUrl}
+                onLinkChange={setLinkUrl}
+                imageDataUrl={imageDataUrl}
+                onImageChange={setImageDataUrl}
+                onError={setError}
             />
 
             <label style={styles.label}>公開範圍</label>
@@ -184,7 +217,7 @@ export const CreateVoteScreen: React.FC<CreateVoteScreenProps> = ({ profile, org
                 <button type="button" style={styles.secondaryBtn} onClick={onBack}>
                     回首頁
                 </button>
-                <button type="button" style={styles.primaryBtn} onClick={handleSubmit} disabled={submitting}>
+                <button type="button" style={styles.primaryBtn} onClick={validateAndOpenRules} disabled={submitting}>
                     {submitting ? '送出中...' : '發起投票'}
                 </button>
             </div>

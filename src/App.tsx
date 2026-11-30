@@ -19,7 +19,7 @@ import {
     getModeration,
     describeError,
 } from './storage';
-import { isGoogleSignedIn, consumeGoogleRedirectResult } from './firebase';
+import { isGoogleSignedIn, consumeGoogleRedirectResult, signInWithGoogle } from './firebase';
 import { LoginScreen } from './LoginScreen';
 import { GoogleSignInGate } from './GoogleSignInGate';
 import { NavBar } from './NavBar';
@@ -101,11 +101,14 @@ export const App = () => {
     // the redirect reloaded the page and wiped all React state.
     useEffect(() => {
         (async () => {
-            const identity = await consumeGoogleRedirectResult();
-            if (!identity) return;
-            const pendingView = window.localStorage.getItem(PENDING_VIEW_KEY) as ViewName | null;
-            window.localStorage.removeItem(PENDING_VIEW_KEY);
             try {
+                const identity = await consumeGoogleRedirectResult();
+                if (!identity) return;
+                const pendingView = window.localStorage.getItem(PENDING_VIEW_KEY) as ViewName | null;
+                // Redirect flow: the profile may not be in state yet this
+                // early in startup (it's still loading in the other
+                // effect), so load it directly here rather than relying on
+                // `profile` from closure.
                 const current = await loadProfile(userId);
                 const existingForGoogle = await loadProfileByGoogleUid(identity.uid);
                 const base = existingForGoogle || current;
@@ -121,6 +124,7 @@ export const App = () => {
                 };
                 await saveProfile(updatedProfile);
                 setProfile(updatedProfile);
+                window.localStorage.removeItem(PENDING_VIEW_KEY);
                 if (pendingView) setView(pendingView);
             } catch (e) {
                 setGlobalError(describeError(e));
@@ -190,6 +194,62 @@ export const App = () => {
         setView(v);
     };
 
+    // Applies a just-confirmed Google identity to the current profile and
+    // resumes whatever view the user was trying to reach. Shared by both
+    // the popup-success path (resolves in this page load) and the
+    // redirect-return path (resolves on the next page load, see the
+    // consumeGoogleRedirectResult effect above).
+    const applyGoogleIdentity = async (googleUid: string, email: string | null, targetView: ViewName | null) => {
+        try {
+            const existingForGoogle = await loadProfileByGoogleUid(googleUid);
+            const base = existingForGoogle || profile;
+            if (!base) return;
+            const isSuperAdmin = !!email && email.toLowerCase() === SUPER_ADMIN_EMAIL;
+            const updatedProfile: UserProfile = {
+                ...base,
+                userId: existingForGoogle ? existingForGoogle.userId : base.userId,
+                googleUid,
+                googleEmail: email,
+                isAdmin: isSuperAdmin ? true : base.isAdmin,
+                updatedAt: Date.now(),
+            };
+            await saveProfile(updatedProfile);
+            setProfile(updatedProfile);
+            window.localStorage.removeItem(PENDING_VIEW_KEY);
+            setPendingGoogleView(null);
+            if (targetView) setView(targetView);
+        } catch (e) {
+            setGlobalError(describeError(e));
+        }
+    };
+
+    const handleGoogleSignedIn = (googleUid: string, email: string | null) => {
+        applyGoogleIdentity(googleUid, email, pendingGoogleView);
+    };
+
+    // Right-corner "Google 登入" button — a direct sign-in entry point that
+    // doesn't gate any specific feature, unlike navigate()'s redirect-to-
+    // GoogleSignInGate flow for voting/organizations. Reuses the same
+    // signInWithGoogle() + applyGoogleIdentity() pipeline; on the web
+    // redirect fallback path the identity resolves later via
+    // consumeGoogleRedirectResult(), same as everywhere else.
+    const handleNavBarGoogleSignIn = async () => {
+        try {
+            const identity = await signInWithGoogle();
+            if (identity) {
+                await applyGoogleIdentity(identity.uid, identity.email, null);
+            }
+        } catch (e) {
+            setGlobalError(describeError(e));
+        }
+    };
+
+    // After signing out from the NavBar button, re-sync local profile
+    // state so the UI reflects the fresh anonymous session immediately.
+    const handleNavBarSignedOut = async () => {
+        setProfile((p) => (p ? { ...p } : p));
+    };
+
     if (!bootstrapped) {
         return <LoadingState label="初始化中..." />;
     }
@@ -205,6 +265,7 @@ export const App = () => {
         return (
             <GoogleSignInGate
                 featureLabel={featureLabel}
+                onSignedIn={handleGoogleSignedIn}
                 onBack={() => {
                     window.localStorage.removeItem(PENDING_VIEW_KEY);
                     setPendingGoogleView(null);
@@ -265,6 +326,9 @@ export const App = () => {
                         profile={profile}
                         organizations={organizations}
                         onBack={() => navigate('home')}
+                        onTopicUpdated={(updated) => {
+                            setVoteTopics((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+                        }}
                     />
                 );
             }
@@ -355,7 +419,7 @@ export const App = () => {
                             setActiveChatterTopicId(id);
                             navigate('chatterDetail');
                         }}
-                        onCreate={async (title, content, endAt) => {
+                        onCreate={async (title, content, endAt, linkUrl) => {
                             try {
                                 const now = Date.now();
                                 const topic: ChatterTopic = {
@@ -363,6 +427,7 @@ export const App = () => {
                                     category: activeChatterCategory,
                                     title,
                                     content,
+                                    linkUrl,
                                     authorId: profile.userId,
                                     authorName: profile.displayName,
                                     createdAt: now,
@@ -409,7 +474,13 @@ export const App = () => {
 
     return (
         <div style={{ minHeight: '100vh', backgroundColor: '#f4f5f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
-            <NavBar profile={profile} current={view} onNavigate={navigate} />
+            <NavBar
+                profile={profile}
+                current={view}
+                onNavigate={navigate}
+                onRequestGoogleSignIn={handleNavBarGoogleSignIn}
+                onSignedOut={handleNavBarSignedOut}
+            />
             {globalError && <ErrorBanner message={globalError} />}
             {renderBody()}
         </div>

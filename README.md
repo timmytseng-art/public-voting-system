@@ -6,9 +6,14 @@
 
 - 匿名/訪客登入,記住上次登入的個人資料(匿名/年齡/職業/地區)
 - 發起投票:開放或僅成員可見,最多 5 個自訂項目,每項可投同意/反對
+  - 右上角可用 Google 帳號登入/登出;發起投票、社區組織限 Google 登入才能操作
+  - 議題旁可檢舉(限 Google 登入者),累積超過10人檢舉由系統管理員審核撤除
+  - 發起超過10日,參與人數(投票+留言)未達30人,系統自動撤除;發起人可隨時提前撤除
 - 社區組織:依縣市/區建立或加入,組織討論區(議題最長保留一個月自動刪除)
-- 七嘴八舌:民生/教育/消費/政治/其它議題討論,依熱度排序,回覆可按讚/倒讚
-- 系統設置:個人資訊變更、管理員權限管理、組織管理員推派
+  - 討論串發起人為該討論的版主,可撤除自己的討論、刪除他人留言
+- 七嘴八舌:民生/教育/消費/政治/其它議題討論,依熱度排序,回覆可按讚/倒讚;議題本身現也支援同意/反對投票(保留匿名參與,投票/檢舉需 Google 登入)
+- 系統設置:個人資訊變更、管理員權限管理、組織管理員推派、檢舉案件審核、版規設定
+- 每次發起議題(投票/七嘴八舌/組織討論)前,必須閱讀並同意版規才能送出;不同意仍可投票或留言。版規內容可由系統管理員在系統設置修改儲存,內建預設版規三條
 
 ## 技術棧
 
@@ -251,3 +256,145 @@ Google 登入需要您的網站網域被加入 Firebase 的授權清單：
 1. 到 [Firebase Console](https://console.firebase.google.com) > Authentication > Settings > Authorized domains
 2. 確認您的 GitHub Pages 網域（例如 `timmytseng-art.github.io`）已經在清單中
 3. 如果是自訂網域，也要加入
+
+
+## APK（手機 App）內的 Google 登入限制
+
+Google 基於安全考量，會**拒絕**從大部分「App 內嵌瀏覽器環境」（包含 Capacitor 打包的
+WebView）發出的登入請求，不論是彈出視窗還是整頁跳轉都無法在 App 內完成 —— 這是 Google 官方
+的平台限制，不是本專案程式碼可以繞過的問題。
+
+### 解決方式
+
+App 內偵測到自己執行在原生環境時，「發起投票」與「社區組織」的 Google 登入畫面會改為顯示
+「用系統瀏覽器開啟網頁版」按鈕，點擊後透過 `@capacitor/browser` 開啟手機內建瀏覽器
+（Chrome 等），導向網頁版網址完成登入與操作。因為網頁版與 App 使用同一個 Firebase 專案、
+同一份 Firestore 資料庫，登入或建立的投票、組織、討論都會立即同步，App 內重新進入該畫面
+即可看到最新資料 —— 唯一差異是「登入與發起」這個動作，在 App 裡會先跳到系統瀏覽器完成。
+
+### 如果網頁版網址有變動
+
+打開 `src/platform.ts`，修改 `WEB_APP_URL` 常數為您實際部署的網址，重新建置 APK 即可。
+
+七嘴八舌（匿名瀏覽/發言）因為不需要 Google 登入，在 APK 內可以直接正常使用，不受此限制影響。
+
+
+## 連結路徑與附圖功能
+
+| 模組 | 連結路徑 | 附圖 |
+|---|---|---|
+| 發起投票 | ✓ | ✓(限 1 張) |
+| 社區組織（發起討論） | ✓ | ✓(限 1 張) |
+| 七嘴八舌 | ✓ | ✗(不支援) |
+
+- **連結路徑**：純文字 URL，顯示在詳情頁為可點擊的超連結，會在新分頁開啟
+- **附圖**：上傳後系統自動壓縮（最長邊壓縮至 800px、JPEG 品質 70%），直接以 Base64
+  字串存入 Firestore 文件中（不需要額外設定 Firebase Storage）。詳情頁點擊縮圖可全螢幕
+  預覽原圖
+- 圖片壓縮在使用者的瀏覽器端完成（上傳前），不會把原始大圖傳到伺服器
+
+### 技術細節
+
+- 壓縮邏輯：`src/imageUtils.ts`
+- 共用表單元件：`src/AttachmentFields.tsx`（含圖片的 `AttachmentFields`，僅連結的
+  `LinkOnlyField`）
+- 全圖預覽元件：`src/ImageLightbox.tsx`
+- 連結顯示元件：`src/LinkDisplay.tsx`
+
+如果未來圖片容量需求更大，或想改用正規的檔案儲存服務，可以改接 Firebase Storage —
+屆時告知我可以協助調整。
+
+
+## APK 內直接使用 Google 帳號登入(原生登入設定)
+
+為了讓 App 內能直接呼叫手機系統的 Google 帳號選擇器完成登入（不需要跳到系統瀏覽器），
+需要額外設定一次。請依序完成：
+
+### 步驟 0：固定除錯簽署金鑰（第一次設定，非常重要，只做一次）
+
+**重要背景**：GitHub Actions 每次執行都是全新的虛擬環境，不會保留上次編譯留下的任何檔案。
+如果不特別處理，Android 的「除錯簽署金鑰」（debug keystore）會在**每次編譯時被重新隨機產生**，
+這代表 SHA-1/SHA-256 指紋每次都不一樣 —— 如果照這樣直接去 Firebase 登記一組指紋，下次重新
+編譯後指紋就變了，Google 登入會突然失效。
+
+所以第一次設定時，必須把這次編譯用到的金鑰「固定」下來，之後每次編譯都重複使用同一組：
+
+1. 推送程式碼到 GitHub 後，到 **Actions > Build Android APK**，手動點擊「Run workflow」
+   觸發第一次編譯（或直接等待 push 自動觸發）
+2. 編譯完成後，點進這次執行紀錄，展開「**Print base64-encoded debug keystore (for one-time
+   secret setup)**」這個步驟
+3. 複製輸出的一長串文字（這是金鑰檔案轉成的 base64 編碼文字，一行很長的亂碼字串）
+4. 到 GitHub repo 的 **Settings > Secrets and variables > Actions**
+5. 點擊「New repository secret」
+6. **Name** 填入：`DEBUG_KEYSTORE_BASE64`
+7. **Secret** 貼上剛剛複製的那串 base64 文字
+8. 點擊「Add secret」儲存
+
+完成後，**重新觸發一次編譯**（這次開始，CI 會自動還原您儲存的金鑰，不再隨機產生新的）。
+之後不管重新編譯多少次，SHA-1/SHA-256 都會保持不變,此步驟就不需要再做第二次。
+
+### 步驟 1：取得 Debug 簽署金鑰的 SHA-1 與 SHA-256 指紋
+
+1. 完成上面「步驟 0」、並確認已重新觸發編譯後，點進最新一次的執行紀錄
+2. 展開「**Print debug keystore SHA-1 and SHA-256 fingerprints**」這個步驟
+3. 在輸出內容裡會看到兩行，分別複製起來：
+   ```
+   SHA1: XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX
+   SHA256: XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX:XX
+   ```
+   （冒號分隔的十六進位數字，SHA-256 比 SHA-1 長很多）
+
+> 做完步驟 0 之後，這組指紋就固定不變了 —— 除非您之後切換成正式上架用的 release
+> keystore，才需要重新取得並在 Firebase 補登一組新指紋。
+
+### 步驟 2：在 Firebase Console 新增 Android 應用程式
+
+1. 到 [Firebase Console](https://console.firebase.google.com) 開啟您的專案
+2. 點擊左上角齒輪 > 專案設定 > 往下滑到「您的應用程式」
+3. 點擊新增應用程式，選擇 **Android** 圖示
+4. **套件名稱**填入：`com.publicvoting.app`（必須跟 `capacitor.config.ts` 裡的 `appId` 完全一致，
+   注意是用英文句點分隔的格式，不能用連字號）
+5. **應用程式暱稱**可自訂，例如「大眾投票表決系統 App」
+6. **偵錯簽署憑證 SHA-1**：貼上步驟 1 取得的 SHA-1 指紋
+7. 點擊「註冊應用程式」
+8. 下一步會提供 **`google-services.json`** 檔案下載連結，點擊下載
+9. 之後若畫面要求額外新增 **SHA-256**：到「專案設定」裡該 Android 應用程式的卡片，點擊
+   「新增指紋」，貼上步驟 1 取得的 SHA-256 即可（不需要重新建立一個新的應用程式項目）
+
+### 步驟 3：把 google-services.json 存成 GitHub Secret
+
+因為這個檔案含有您的 Firebase 專案識別資訊，不直接存進程式碼公開倉庫，改用 GitHub 的
+加密密鑰功能保存：
+
+1. 用文字編輯器打開下載的 `google-services.json`，全選複製裡面的完整內容
+2. 到 GitHub repo 頁面 > Settings > Secrets and variables > Actions
+3. 點擊「New repository secret」
+4. **Name** 填入：`GOOGLE_SERVICES_JSON`（必須完全這樣打,大小寫一致）
+5. **Secret** 欄位貼上完整的 JSON 檔案內容
+6. 點擊「Add secret」
+
+### 步驟 4：啟用 Google 登入方式（如果尚未啟用）
+
+到 Firebase Console > Authentication > Sign-in method，確認「Google」已經啟用（之前設定
+網頁版登入時應該已經做過這一步）。
+
+### 步驟 5：重新觸發 APK 編譯
+
+到 GitHub repo 的 Actions 頁籤，手動重新執行「Build Android APK」這個 workflow（或推送
+任意小改動觸發）。這次編譯會自動：
+- 把 Secret 裡的 `google-services.json` 內容還原寫入專案
+- 加上 Google Services 的 Gradle 外掛設定
+- 編譯出支援原生 Google 登入的新版 APK
+
+### 完成後
+
+下載新版 APK 安裝，開啟「發起投票」或「社區組織」，點擊「使用 Google 帳號登入」，應該會
+直接彈出手機系統的帳號選擇畫面，不再跳轉瀏覽器。
+
+### 疑難排解
+
+- 如果登入時顯示「ApiException: 10」或類似錯誤，通常是 SHA-1 指紋填寫錯誤或套件名稱不符，
+  請重新確認步驟 2 的設定
+- 如果您未來更換簽署金鑰（例如正式上架 Google Play 用的 release keystore），需要額外
+  取得新金鑰的 SHA-1，並在 Firebase Console 的同一個 Android 應用程式下「新增指紋」
+  （不需要建立新的應用程式項目）

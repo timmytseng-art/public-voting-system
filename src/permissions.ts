@@ -26,6 +26,20 @@ export function canVoteOrView(_profile: UserProfile): boolean {
     return true;
 }
 
+// Topic creators are the default moderator ("議題管理員") of their own
+// topic: they can withdraw/remove it early and delete other people's
+// replies underneath it. The system admin (SUPER_ADMIN_EMAIL) can moderate
+// every topic regardless of who created it.
+export function canModerateTopic(profile: UserProfile, creatorId: string): boolean {
+    return profile.isAdmin === true || profile.userId === creatorId;
+}
+
+// Reporting requires a Google-linked identity (anti-abuse), across all
+// three topic kinds, including chatter (which otherwise stays anonymous).
+export function canReport(profile: UserProfile): boolean {
+    return !!profile.googleUid;
+}
+
 export function formatRestrictionUntil(ts: number): string {
     const d = new Date(ts);
     return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;

@@ -6,11 +6,14 @@ import {
     signInAnonymously,
     onAuthStateChanged,
     GoogleAuthProvider,
+    signInWithPopup,
     signInWithRedirect,
+    signInWithCredential,
     getRedirectResult,
     signOut,
     type User,
 } from 'firebase/auth';
+import { isCapacitorNative } from './platform';
 
 const firebaseConfig = {
     apiKey: "AIzaSyBlwJEgBv5WaMUCJ4OdnUkS_AJOUmvtzSc",
@@ -46,12 +49,17 @@ onAuthStateChanged(auth, (user) => {
 });
 
 // ---------- Google sign-in (required for voting + organizations) ----------
-// Uses a full-page redirect (signInWithRedirect) instead of a popup.
-// Popups rely on sessionStorage/cross-window messaging that mobile browsers
-// (especially with tracking protection or storage partitioning) frequently
-// break, producing "missing initial state" errors. Redirect sign-in is
-// Firebase's recommended approach for mobile web and works consistently
-// across desktop and mobile.
+// Three distinct sign-in paths, chosen automatically by environment:
+//
+// 1. Native app (Capacitor/Android): uses @capacitor-firebase/authentication,
+//    which calls the device's native Google account picker (Google Play
+//    Services) — not a web browser flow at all, so Google's embedded-webview
+//    block does not apply. The native plugin signs the user into its own
+//    Firebase Auth instance; we then take the returned ID token and feed it
+//    into the Web SDK's signInWithCredential so `auth` (used by Firestore
+//    reads/writes throughout the app) reflects the same signed-in user.
+// 2. Desktop/mobile web, popup allowed: signInWithPopup (fastest, no reload).
+// 3. Web, popup blocked/unsupported: falls back to signInWithRedirect.
 
 export interface GoogleIdentity {
     uid: string;
@@ -73,35 +81,94 @@ export function getGoogleIdentity(): GoogleIdentity | null {
     };
 }
 
-// Kicks off the redirect — the browser navigates away to Google's sign-in
-// page and back, so this never resolves with a result in the same page
-// load. Call consumeGoogleRedirectResult() on app startup to pick up the
-// result after the browser returns.
-export async function signInWithGoogle(): Promise<void> {
-    await signInWithRedirect(auth, googleProvider);
+const POPUP_FALLBACK_ERROR_CODES = new Set([
+    'auth/popup-blocked',
+    'auth/popup-closed-by-user',
+    'auth/cancelled-popup-request',
+    'auth/operation-not-supported-in-this-environment',
+]);
+
+async function signInNative(): Promise<GoogleIdentity> {
+    // Dynamic import so the web bundle never needs this plugin's native
+    // bridge code unless actually running inside the Capacitor shell.
+    const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+    // NOTE: current plugin versions (8.x) no longer accept a
+    // `useCredentialManager` option on signInWithGoogle() — it was removed
+    // from the TypeScript types (passing it fails `tsc` with "Object
+    // literal may only specify known properties"). Which Credential
+    // Manager / legacy GoogleSignInClient path is used is now controlled
+    // natively via android/variables.gradle (rgcfaIncludeGoogle,
+    // androidxCredentialsVersion), not from this JS call.
+    const result = await FirebaseAuthentication.signInWithGoogle();
+    const idToken = result.credential?.idToken;
+    if (!idToken) {
+        throw new Error('Google 登入未取得有效憑證,請重試。');
+    }
+    // Mirror the native sign-in into the Web SDK's auth instance so every
+    // existing Firestore call (which reads `auth.currentUser`) sees the
+    // same signed-in user.
+    const credential = GoogleAuthProvider.credential(idToken);
+    const webResult = await signInWithCredential(auth, credential);
+    const user = webResult.user;
+    return {
+        uid: user.uid,
+        displayNameHint: user.displayName || '',
+        email: user.email,
+    };
 }
 
-// Call once on app startup (before rendering depends on auth state) to
-// finish a pending redirect sign-in, if the page just returned from Google.
-// Returns the identity if a redirect sign-in just completed, or null if
-// this load wasn't a return from a redirect.
-export async function consumeGoogleRedirectResult(): Promise<GoogleIdentity | null> {
+// Returns the identity directly when sign-in completes within this same
+// page/app session (native path, or web popup path — the common cases).
+// Returns null only when the web popup path had to fall back to a
+// full-page redirect — in that case the browser is already navigating
+// away; consumeGoogleRedirectResult() picks up the result after it returns.
+export async function signInWithGoogle(): Promise<GoogleIdentity | null> {
+    if (isCapacitorNative()) {
+        return signInNative();
+    }
     try {
-        const result = await getRedirectResult(auth);
-        if (!result) return null;
+        const result = await signInWithPopup(auth, googleProvider);
         const user = result.user;
         return {
             uid: user.uid,
             displayNameHint: user.displayName || '',
             email: user.email,
         };
-    } catch (err) {
-        console.error('Google redirect sign-in failed', err);
-        return null;
+    } catch (err: any) {
+        const code = err?.code as string | undefined;
+        if (code && POPUP_FALLBACK_ERROR_CODES.has(code)) {
+            await signInWithRedirect(auth, googleProvider);
+            return null; // page is navigating away
+        }
+        throw err;
     }
 }
 
+// Call once on app startup (before rendering depends on auth state) to
+// finish a pending redirect sign-in, if the page just returned from Google.
+// Returns the identity if a redirect sign-in just completed, or null if
+// this load wasn't a return from a redirect. Native sign-in never goes
+// through this path (it resolves directly in signInWithGoogle above).
+export async function consumeGoogleRedirectResult(): Promise<GoogleIdentity | null> {
+    const result = await getRedirectResult(auth);
+    if (!result) return null;
+    const user = result.user;
+    return {
+        uid: user.uid,
+        displayNameHint: user.displayName || '',
+        email: user.email,
+    };
+}
+
 export async function signOutGoogle(): Promise<void> {
+    if (isCapacitorNative()) {
+        try {
+            const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+            await FirebaseAuthentication.signOut();
+        } catch {
+            // best-effort — still sign out of the web SDK below
+        }
+    }
     await signOut(auth);
     // Re-establish an anonymous session so chatter features keep working.
     await signInAnonymously(auth);

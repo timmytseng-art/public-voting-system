@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import type { OrgReply, OrgThread, UserProfile } from './types';
-import { listOrgReplies, saveOrgReply, describeError } from './storage';
+import { listOrgReplies, saveOrgReply, deleteOrgReply, describeError } from './storage';
 import { isCurrentlyRestricted } from './permissions';
 import { AdSlot } from './AdSlot';
 import { EmptyState, ErrorBanner, LoadingState } from './Common';
+import { LinkDisplay } from './LinkDisplay';
+import { ImageThumbnailWithLightbox } from './ImageLightbox';
+import { ReportButton } from './ReportButton';
 
 function formatDate(ts: number): string {
     const d = new Date(ts);
@@ -68,6 +71,15 @@ export const OrgThreadDetail: React.FC<{
         }
     };
 
+    const handleDeleteReply = async (replyId: string) => {
+        try {
+            await deleteOrgReply(replyId);
+            await load();
+        } catch (e) {
+            setError(describeError(e));
+        }
+    };
+
     return (
         <div style={styles.page}>
             <button type="button" style={styles.backLink} onClick={onBack}>
@@ -76,6 +88,7 @@ export const OrgThreadDetail: React.FC<{
             {error && <ErrorBanner message={error} />}
             <div style={styles.threadHeaderRow}>
                 <h1 style={styles.heading}>{thread.title}</h1>
+                <ReportButton targetKind="orgThread" targetId={thread.id} profile={profile} />
                 {canModerate && (
                     <button type="button" style={styles.deleteBtn} onClick={onDelete}>
                         刪除議題
@@ -86,6 +99,8 @@ export const OrgThreadDetail: React.FC<{
                 {thread.authorName} · {formatDate(thread.createdAt)}
             </div>
             <p style={styles.threadContent}>{thread.content}</p>
+            <LinkDisplay url={thread.linkUrl} />
+            {thread.imageDataUrl && <ImageThumbnailWithLightbox src={thread.imageDataUrl} alt="議題附圖" />}
 
             <h2 style={styles.subHeading}>回覆</h2>
             {loading ? (
@@ -96,8 +111,15 @@ export const OrgThreadDetail: React.FC<{
                 <div style={styles.list}>
                     {replies.map((r) => (
                         <div key={r.id} style={styles.replyCard}>
-                            <div style={styles.cardMeta}>
-                                {r.authorName} · {formatDate(r.createdAt)}
+                            <div style={styles.replyTopRow}>
+                                <div style={styles.cardMeta}>
+                                    {r.authorName} · {formatDate(r.createdAt)}
+                                </div>
+                                {canModerate && (
+                                    <button type="button" style={styles.deleteReplyBtn} onClick={() => handleDeleteReply(r.id)}>
+                                        刪除
+                                    </button>
+                                )}
                             </div>
                             <div style={styles.replyContent}>{r.content}</div>
                         </div>
@@ -171,4 +193,16 @@ const styles: Record<string, React.CSSProperties> = {
     threadContent: { fontSize: '14px', color: '#374151', lineHeight: 1.7, margin: '12px 0 0' },
     replyCard: { border: '1px solid #e2e4e9', borderRadius: '8px', padding: '12px 14px', backgroundColor: '#fff' },
     replyContent: { fontSize: '13.5px', color: '#374151', marginTop: '6px', lineHeight: 1.6 },
+    replyTopRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' },
+    deleteReplyBtn: {
+        flexShrink: 0,
+        padding: '3px 9px',
+        fontSize: '11.5px',
+        fontWeight: 600,
+        border: '1px solid #fecaca',
+        borderRadius: '6px',
+        backgroundColor: '#fef2f2',
+        color: '#b91c1c',
+        cursor: 'pointer',
+    },
 };
