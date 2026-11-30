@@ -275,7 +275,7 @@ export const ChatterDetailScreen: React.FC<ChatterDetailScreenProps> = ({ topic,
             <div style={styles.voteCard}>
                 <div style={styles.voteTitleRow}>
                     <span style={styles.voteTitle}>同意 / 反對投票</span>
-                    <span style={styles.voteCount}>同意 {agreeCount} · 反對 {opposeCount}</span>
+                    <span style={styles.voteCount}>同意{agreeCount}/反對{opposeCount}</span>
                 </div>
                 <div style={styles.barTrack}>
                     <div style={{ ...styles.barFillAgree, width: `${agreePct}%` }} />

@@ -11,10 +11,13 @@ export type Occupation =
     | '退休'
     | '其他';
 
+export type Gender = '男' | '女' | '不透露';
+
 export interface UserProfile {
     userId: string; // stable anonymous id, generated once per browser
     displayName: string; // anonymous handle shown to others
     age: string; // age bracket, e.g. "18-24"
+    gender?: Gender;
     occupation: Occupation | string;
     city: string;
     district: string;
