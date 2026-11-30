@@ -29,13 +29,6 @@ jobs:
       - name: Build web assets (relative base for packaged app)
         run: npx vite build --config vite.config.capacitor.ts
 
-      # IMPORTANT: GitHub Actions runners are fresh every run and android/
-      # is NOT committed to the repo, so this always re-creates the native
-      # Android project from the CURRENT package.json. This guarantees every
-      # plugin listed in package.json (including @capacitor-firebase/
-      # authentication) gets its native Android code generated fresh —
-      # there is no stale android/ folder left over from before this
-      # plugin was added that could cause it to be silently missing.
       - name: Add Android platform (always regenerated fresh)
         run: |
           rm -rf android
@@ -50,15 +43,6 @@ jobs:
           npx cap ls android
           echo "------------------------------------------------------"
 
-      # @capacitor-firebase/authentication's native Google Sign-In module
-      # is OPTIONAL and disabled by default — it only compiles in the
-      # Android Credential Manager / Google ID libraries it needs when
-      # the host app's android/variables.gradle sets rgcfaIncludeGoogle =
-      # true. Without this flag, GoogleAuthProviderHandler exists but has
-      # no working provider underneath it, producing Google Sign-In error
-      # code 10 (DEVELOPER_ERROR) / "no provider dependencies found" at
-      # sign-in time even though SHA fingerprints and google-services.json
-      # are all correct.
       - name: Enable Google provider in Capacitor Firebase Authentication plugin
         run: |
           VARIABLES_GRADLE="android/variables.gradle"
@@ -71,20 +55,6 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
-      # CRITICAL: GitHub Actions runners are fresh/ephemeral every run, so
-      # there is no debug.keystore left over from a previous run — Gradle
-      # would silently generate a BRAND NEW random one on every single
-      # build. That would mean the SHA-1/SHA-256 fingerprints change on
-      # every run, making it impossible to register a fingerprint in
-      # Firebase that stays valid.
-      #
-      # Fix: persist ONE debug keystore across runs via a repository
-      # secret, the same pattern used for google-services.json below.
-      # First time (no secret set yet): generate a new keystore here so
-      # the build can proceed and the fingerprint step has something to
-      # print — then follow the "Step 0" instructions in README.md to
-      # save THIS run's keystore as a secret, so every future run reuses
-      # the exact same keystore and fingerprints never change again.
       - name: Restore or create debug keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
@@ -106,9 +76,6 @@ jobs:
             echo "before registering its fingerprint in Firebase, or the fingerprint will change next run."
           fi
 
-      # Prints a base64-encoded copy of the keystore actually used in this
-      # run, so the very first run can be turned into a permanent secret
-      # (see README.md Step 0) without needing any local Android tooling.
       - name: Print base64-encoded debug keystore (for one-time secret setup)
         run: |
           echo "===== IF THIS IS YOUR FIRST RUN: COPY THE BASE64 BELOW INTO THE DEBUG_KEYSTORE_BASE64 SECRET ====="
@@ -116,13 +83,6 @@ jobs:
           echo ""
           echo "=================================================================================================="
 
-      # Prints the debug keystore's SHA-1 AND SHA-256 fingerprints so you
-      # can copy them into Firebase Console > Project Settings > Android
-      # app (needed once, to register the app for native Google sign-in —
-      # current Firebase Console asks for both). This same debug keystore
-      # is reused by every subsequent CI run (cached by actions/cache
-      # below), so these fingerprints stay valid across runs — you only
-      # need to copy them into Firebase once.
       - name: Print debug keystore SHA-1 and SHA-256 fingerprints
         run: |
           echo "===== COPY THESE INTO FIREBASE CONSOLE ====="
@@ -134,13 +94,6 @@ jobs:
             | grep -E "SHA1:|SHA256:"
           echo "=============================================="
 
-      # google-services.json contains your Firebase Android app config.
-      # Store its full file contents as a repository secret named
-      # GOOGLE_SERVICES_JSON (Settings > Secrets and variables > Actions >
-      # New repository secret) and this step writes it into place before
-      # the Gradle plugin step below needs it. If the secret isn't set
-      # yet, this step is skipped and the plain build still proceeds —
-      # native Google sign-in just won't work until the secret is added.
       - name: Write google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -152,11 +105,6 @@ jobs:
             echo "GOOGLE_SERVICES_JSON secret not set — skipping (native Google sign-in will not work yet)."
           fi
 
-      # Wires up the Google Services Gradle plugin, required for native
-      # Google sign-in (@capacitor-firebase/authentication) to read
-      # google-services.json. Only applies it when the file above actually
-      # exists, and is guarded so re-running the workflow doesn't duplicate
-      # the lines on every run.
       - name: Add Google Services Gradle plugin
         run: |
           if [ -f "android/app/google-services.json" ]; then
@@ -170,16 +118,6 @@ jobs:
             fi
           fi
 
-      # CRITICAL for native Google sign-in: @capacitor-firebase/authentication's
-      # GoogleAuthProviderHandler is only constructed when the host app's
-      # own build.gradle declares a direct dependency on
-      # com.google.android.gms:play-services-auth. Capacitor's `cap sync`
-      # does NOT add this automatically — it only wires up the plugin's own
-      # module, not this extra Google Play Services dependency the Google
-      # provider needs at runtime. Missing it is exactly what produces
-      # "Attempt to invoke virtual method ... GoogleAuthProviderHandler
-      # .signIn(...) on a null object reference" when calling
-      # signInWithGoogle().
       - name: Add Google Play Services Auth dependency
         run: |
           APP_GRADLE="android/app/build.gradle"
@@ -190,6 +128,39 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
+
+      - name: Check signing and Google login setup
+        run: |
+          echo "======== APK 實際簽章(請和 Firebase 裡的指紋比對) ========"
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH" \
+            | grep -E "certificate SHA-256 digest|certificate SHA-1 digest" || true
+
+          echo "======== google-services.json 檢查 ========"
+          GS_JSON="android/app/google-services.json"
+          if [ -f "$GS_JSON" ]; then
+            echo "package_name:"
+            grep -o '"package_name": *"[^"]*"' "$GS_JSON" || true
+            echo "certificate_hash(es):"
+            grep -o '"certificate_hash": *"[^"]*"' "$GS_JSON" || true
+            if grep -q '"client_type": *3' "$GS_JSON"; then
+              echo "有網頁用戶端 ID(正常)"
+            else
+              echo "⚠ 沒有找到網頁用戶端 ID(client_type 3)— 這通常是問題所在"
+            fi
+            if grep -q '"client_type": *1' "$GS_JSON"; then
+              echo "有 Android 用戶端 ID(正常)"
+            else
+              echo "⚠ 沒有找到 Android 用戶端 ID(client_type 1)— 這通常是問題所在"
+            fi
+          else
+            echo "⚠ google-services.json 不存在 — GOOGLE_SERVICES_JSON secret 尚未設定"
+          fi
+          echo "=============================================="
+          echo "比對方式:把上面「APK 實際簽章」的 SHA-1,去掉冒號、轉小寫,"
+          echo "跟「certificate_hash」逐字比較。只要有一個字元不同,就是這次"
+          echo "signInWithGoogle() 回報錯誤代碼 10 的原因。"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
