@@ -1,0 +1,253 @@
+# 大眾投票表決系統
+
+公共議題投票與討論平台 — 獨立執行版本(React + TypeScript + Vite + Firebase)。
+
+## 功能
+
+- 匿名/訪客登入,記住上次登入的個人資料(匿名/年齡/職業/地區)
+- 發起投票:開放或僅成員可見,最多 5 個自訂項目,每項可投同意/反對
+- 社區組織:依縣市/區建立或加入,組織討論區(議題最長保留一個月自動刪除)
+- 七嘴八舌:民生/教育/消費/政治/其它議題討論,依熱度排序,回覆可按讚/倒讚
+- 系統設置:個人資訊變更、管理員權限管理、組織管理員推派
+
+## 技術棧
+
+- React 18 + TypeScript
+- Vite(建置工具)
+- Firebase Firestore(資料儲存)+ Firebase Authentication(匿名登入)
+
+## 本機開發
+
+```bash
+npm install
+npm run dev
+```
+
+## 設定 Firebase
+
+在開始之前,請先完成 Firebase 專案設定(詳見下方「Firebase 設定步驟」),
+然後把 `src/firebase.ts` 裡的 `firebaseConfig` 換成您自己的專案金鑰。
+
+## 部署到 GitHub Pages
+
+1. 把 `vite.config.ts` 裡的 `base` 改成您的 repo 名稱,例如:
+   ```ts
+   base: '/your-repo-name/',
+   ```
+2. 推送到 GitHub 的 `main` 分支,`.github/workflows/deploy.yml` 會自動建置並部署
+3. 到 repo 的 Settings > Pages,將 Source 設為 "GitHub Actions"
+
+或手動部署:
+```bash
+npm run deploy
+```
+
+## Firebase 設定步驟
+
+### 1. 建立 Firebase 專案
+1. 前往 https://console.firebase.google.com
+2. 點擊「新增專案」,輸入專案名稱(例如 `public-voting-system`)
+3. 不需要啟用 Google Analytics(可跳過)
+4. 建立完成後進入專案主控台
+
+### 2. 啟用 Firestore Database
+1. 左側選單選擇「Firestore Database」
+2. 點擊「建立資料庫」
+3. 選擇地區(建議選擇離用戶最近的,如 `asia-east1` 台灣)
+4. 安全規則先選擇「測試模式」(之後再依下方規則調整)
+
+### 3. 啟用 Authentication(匿名登入)
+1. 左側選單選擇「Authentication」
+2. 點擊「開始使用」
+3. 在「Sign-in method」頁籤,啟用「匿名」(Anonymous)
+
+### 4. 取得 Web App 設定金鑰
+1. 點擊專案設定(齒輪圖示) > 「專案設定」
+2. 往下滑到「您的應用程式」,點擊 Web 圖示(</>）新增應用程式
+3. 輸入應用程式名稱,完成後會顯示 `firebaseConfig` 物件
+4. 複製這組設定,貼到 `src/firebase.ts` 取代範本中的 `YOUR_API_KEY` 等欄位
+
+### 5. 設定 Firestore 安全規則(正式上線前必做)
+到 Firestore Database > 規則,貼上以下規則(允許任何已登入的使用者,包含匿名登入,讀寫資料):
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+```
+
+這組規則代表:只要是有效的 Firebase 使用者(含匿名登入)都能讀寫全部資料。
+這對公開投票平台是合理的起點,但注意這代表任何人都能竄改任何資料。
+若要加強管理員權限控管,需要搭配 Firebase Custom Claims,之後可以再討論進階規則設計。
+
+## 專案結構
+
+```
+src/
+├── firebase.ts          # Firebase 初始化與匿名登入
+├── storage.ts            # 資料存取層(Firestore CRUD)
+├── types.ts               # 共用型別定義
+├── App.tsx                # 主程式殼與路由邏輯
+├── LoginScreen.tsx         # 登入/個人資料
+├── NavBar.tsx               # 導覽列
+├── HomeScreen.tsx            # 主頁
+├── CreateVoteScreen.tsx        # 發起投票
+├── VoteListScreen.tsx           # 投票列表(進行中/已結束)
+├── VoteDetailScreen.tsx          # 投票詳情頁
+├── OrganizationScreen.tsx         # 社區組織列表
+├── OrgDetailScreen.tsx             # 組織詳情與討論區列表
+├── OrgThreadDetail.tsx              # 組織討論詳情
+├── ChatterListScreen.tsx             # 七嘴八舌分類與列表
+├── ChatterDetailScreen.tsx            # 七嘴八舌議題詳情
+├── ChatterReplyList.tsx                # 回覆列表元件
+├── AdminScreen.tsx                      # 系統設置
+└── PersonalInfoTab.tsx                   # 個人資訊設定分頁
+```
+
+## 設定超級管理員
+
+由於採匿名登入,無法透過 Email 辨識管理員身份。請依照以下步驟手動指定:
+
+1. 讓目標使用者先登入一次系統(建立個人資料)
+2. 在系統設置畫面,目前個人資料頁會顯示使用者的匿名 ID(格式如 `u_xxxxxxxx`)
+   — 若畫面沒有顯示,可以到瀏覽器開發者工具的 Console 輸入
+   `localStorage.getItem('voting-app-user-id')` 取得
+3. 到 Firebase Console > Firestore Database,找到 `user-profile` collection
+4. 找到該使用者的文件(文件 ID 就是上面取得的 userId)
+5. 編輯該文件,將 `isAdmin` 欄位設為 `true`(布林值,不是字串)
+6. 該使用者重新整理頁面後即可看到系統設置裡的「權限管理」與「組織管理員推派」分頁
+
+
+## 編譯 Android APK(用 GitHub Actions,不需安裝 Android Studio)
+
+這個專案已經設定好 `.github/workflows/build-apk.yml`,推送到 `main` 分支會自動：
+1. 建置網頁版(供手機 App 使用的相對路徑版本)
+2. 自動產生 Android 原生專案外殼(Capacitor)
+3. 編譯出 Android APK(debug 版,可直接安裝測試)
+
+### 如何下載編譯好的 APK
+
+1. 推送程式碼到 GitHub 的 `main` 分支後,到 repo 的 **Actions** 頁籤
+2. 找到名稱為「**Build Android APK**」的 workflow run
+3. 等待約 5-10 分鐘(第一次執行較久,因為要下載 Android SDK 等工具)
+4. 執行成功後(綠色勾勾),點擊進入該次 run
+5. 往下滑到「**Artifacts**」區塊,會看到一個叫 `app-debug-apk` 的項目
+6. 點擊下載,解壓縮後就是 `app-debug.apk` 檔案
+
+### 如何安裝到手機
+
+1. 把下載的 `app-debug.apk` 傳到您的 Android 手機（可用 Google Drive、Email、USB 傳輸等方式）
+2. 在手機上點擊這個 APK 檔案
+3. 第一次安裝時,Android 會詢問是否允許「安裝不明來源的應用程式」—— 允許即可（這是正常流程，因為這個 APK 沒有上架 Google Play）
+4. 安裝完成後,桌面上會出現「大眾投票表決系統」圖示，點擊開啟即可使用
+
+### 重要提醒
+
+- 這是 **debug 版** APK，適合測試使用。如果未來要正式發佈到 Google Play 上架，需要額外簽署正式金鑰（release keystore），屆時我可以再協助設定。
+- 每次您修改程式碼並推送到 `main` 分支，都會自動重新編譯出新的 APK，不需要手動操作。
+- 第一次執行 workflow 時，它會自動幫您產生 `android/` 資料夾（原生專案骨架）並提交保留在 repo 中，之後的編譯會更快。
+
+
+## 啟用 Google 登入(發起投票 / 社區組織限制使用)
+
+為避免匿名灌水或多重分身,「發起投票」(含投票表決)與「社區組織」(建立/加入組織、
+發起討論、回覆)兩個模組,要求使用者先以 Google 帳號登入。「七嘴八舌」維持原本匿名即可
+參與,不受影響。使用者登入 Google 後，系統仍只顯示其自訂的匿名顯示名稱，其他使用者看不到
+Google 帳號或 Email；背後則用 Google 帳號的唯一 ID 綁定身份，防止同一人用不同瀏覽器/裝置
+開多個分身。
+
+### 設定步驟
+
+1. 到 [Firebase Console](https://console.firebase.google.com) 開啟您的專案
+2. 左側選單找到「**Authentication**」，進入「**Sign-in method**」頁籤
+3. 找到「**Google**」這個登入方式，點擊啟用
+4. 填入「專案的公開名稱」（顯示在 Google 登入彈出視窗上，例如「大眾投票表決系統」）
+5. 選擇一個「專案支援電子郵件」（您自己的 Email 即可）
+6. 點擊「儲存」
+
+### 授權網域設定（重要）
+
+Google 登入需要您的網站網域被加入 Firebase 的授權清單：
+
+1. 同樣在 Authentication 頁面，點擊「**Settings**」頁籤
+2. 找到「**Authorized domains**」（已授權的網域）
+3. 確認您的 GitHub Pages 網域已經在清單中，例如 `timmytseng-art.github.io`
+   （Firebase 通常會自動把 `localhost` 和您第一次設定時的網域加入；如果網站網域不在清單中，
+   請點擊「新增網域」手動加入）
+
+完成以上設定後，使用者點擊「發起投票」或「社區組織」時，會先看到 Google 登入提示畫面，
+登入成功後才能繼續操作。
+
+
+## 權限管理(停權機制)
+
+系統設置 > 權限管理,管理員可以：
+
+- 限制違規使用者，期限可選 **1 / 2 / 3 個月**，到期後系統自動解除限制
+- 限制期間內，使用者**無法**：留言/回覆（含七嘴八舌、組織討論）、發起投票、建立或加入組織
+- 限制期間內，使用者**仍可**：對已發起的投票進行表決、瀏覽所有內容
+- 管理員可隨時手動「解鎖」，提前解除限制
+- 組織管理員推派功能維持不變，管理員可在「組織管理員推派」分頁，為任一組織指定成員擔任管理員
+
+限制狀態與到期日會顯示在使用者自己的頂部導覽列（僅自己看得到）。
+
+## 廣告位（Google AdSense）
+
+每個主要頁面底部都已預留 `<AdSlot>` 廣告位元件（`src/AdSlot.tsx`），目前顯示的是淡灰色虛線框佔位，
+不會顯示真正的廣告。要串接 Google AdSense：
+
+1. 申請並通過 [Google AdSense](https://www.google.com/adsense) 審核，取得發布商 ID（`ca-pub-XXXXXXXXXXXXXXXX`）
+2. 打開 `index.html`，取消註解其中的 `<script>` 標籤，填入您的發布商 ID
+3. 打開 `src/AdSlot.tsx`，依照檔案內的 TODO 註解，把佔位內容換成真正的 `<ins className="adsbygoogle">` 廣告單元程式碼
+4. 重新建置並部署
+
+## 公司資訊
+
+主頁底部已顯示：
+
+- 技鋒資訊
+- 服務信箱：timmytseng@gmail.com
+
+如需修改，編輯 `src/CompanyFooter.tsx` 即可。
+
+
+## 系統管理員(超級管理員)設定
+
+使用 **timmytseng@gmail.com** 這個 Google 帳號登入時（在「發起投票」或「社區組織」任一處
+觸發 Google 登入），系統會自動賦予該帳號**完整的系統管理員權限**（`isAdmin = true`），
+不需要再手動到 Firebase Console 修改資料。
+
+### 權限範圍區分
+
+| 角色 | 權限範圍 |
+|---|---|
+| **一般組織管理員**（由系統管理員在「組織管理員推派」指定） | 只能管理/維持秩序於自己被指派的那個組織討論區（刪除該組織內違規內容） |
+| **系統管理員**（timmytseng@gmail.com） | 所有組織、系統設置中的「權限管理」（限制/解鎖使用者）與「組織管理員推派」皆可操作，不受限制 |
+
+如果未來需要更換或新增系統管理員帳號，請直接修改 `src/App.tsx` 裡的 `SUPER_ADMIN_EMAIL`
+常數值，改成新的 Email 後重新建置部署即可。
+
+
+## 手機瀏覽器 Google 登入修正
+
+早期版本使用彈出視窗（`signInWithPopup`）方式登入 Google，在部分手機瀏覽器（尤其啟用了追蹤
+保護或儲存空間分區的環境）會出現：
+
+> Unable to process request due to missing initial state...
+
+現已改用**整頁跳轉**（`signInWithRedirect`）方式登入，這是 Firebase 官方建議在行動裝置瀏覽器
+上使用的做法，穩定性更好。原理：點擊「使用 Google 帳號登入」後，瀏覽器會整頁跳轉到 Google
+登入畫面，登入完成後再跳轉回您的網站並自動完成綁定，不再依賴彈出視窗或跨視窗訊息傳遞。
+
+### 重要：授權網域設定
+
+整頁跳轉登入需要 Firebase 的授權網域清單正確設定，否則跳轉回來後可能出現網域不符的錯誤：
+
+1. 到 [Firebase Console](https://console.firebase.google.com) > Authentication > Settings > Authorized domains
+2. 確認您的 GitHub Pages 網域（例如 `timmytseng-art.github.io`）已經在清單中
+3. 如果是自訂網域，也要加入
