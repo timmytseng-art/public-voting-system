@@ -5,6 +5,9 @@ import { EmptyState, ErrorBanner, LoadingState } from './Common';
 import { OrgThreadDetail } from './OrgThreadDetail';
 import { AdSlot } from './AdSlot';
 import { AttachmentFields } from './AttachmentFields';
+import { ReportButton } from './ReportButton';
+import { canModerateTopic } from './permissions';
+import { RulesAgreementModal } from './RulesAgreementModal';
 
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -36,6 +39,7 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
     });
     const [busy, setBusy] = useState(false);
     const [openThreadId, setOpenThreadId] = useState<string | null>(null);
+    const [showRules, setShowRules] = useState(false);
 
     const isJoined = (profile.joinedOrgs || []).includes(organization.id);
     const isOrgAdmin = (profile.orgAdminOf || []).includes(organization.id) || !!profile.isAdmin;
@@ -46,7 +50,7 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
         try {
             const all = await listOrgThreads(organization.id);
             const now = Date.now();
-            setThreads(all.filter((t) => !t.deleted && t.expiresAt > now));
+            setThreads(all.filter((t) => !t.deleted && !t.removed && t.expiresAt > now));
         } catch (e) {
             setError(describeError(e));
         } finally {
@@ -59,7 +63,7 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [organization.id]);
 
-    const handlePost = async () => {
+    const validateAndOpenRules = () => {
         if (!newTitle.trim() || !newContent.trim()) {
             setError('請輸入議題與議題內容');
             return;
@@ -68,13 +72,19 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
             setError('請設定截止日期');
             return;
         }
-        const now = Date.now();
-        const maxExpiry = now + MONTH_MS;
-        let expiresAt = new Date(endDate).getTime();
-        if (!(expiresAt > now)) {
+        const expiresAt = new Date(endDate).getTime();
+        if (!(expiresAt > Date.now())) {
             setError('截止日期必須晚於現在');
             return;
         }
+        setError(null);
+        setShowRules(true);
+    };
+
+    const handlePost = async () => {
+        const now = Date.now();
+        const maxExpiry = now + MONTH_MS;
+        let expiresAt = new Date(endDate).getTime();
         if (expiresAt > maxExpiry) expiresAt = maxExpiry;
         setBusy(true);
         setError(null);
@@ -124,7 +134,7 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
                 <OrgThreadDetail
                     thread={thread}
                     profile={profile}
-                    canModerate={isOrgAdmin}
+                    canModerate={isOrgAdmin || canModerateTopic(profile, thread.authorId)}
                     onBack={() => setOpenThreadId(null)}
                     onDelete={() => handleDelete(thread.id).then(() => setOpenThreadId(null))}
                 />
@@ -185,10 +195,20 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
                         onError={setError}
                     />
                     <div style={styles.hintText}>議題最長保留一個月,逾期將自動刪除;違反規定的內容由管理員直接刪除。</div>
-                    <button type="button" style={styles.primaryBtn} onClick={handlePost} disabled={busy}>
+                    <div style={styles.hintText}>另外,議題發起超過10日,若參與人數(留言)未達30人,將由系統自動撤除。</div>
+                    <button type="button" style={styles.primaryBtn} onClick={validateAndOpenRules} disabled={busy}>
                         {busy ? '發佈中...' : '發佈討論'}
                     </button>
                 </div>
+            )}
+            {showRules && (
+                <RulesAgreementModal
+                    onAgree={() => {
+                        setShowRules(false);
+                        handlePost();
+                    }}
+                    onCancel={() => setShowRules(false)}
+                />
             )}
 
             {loading ? (
@@ -206,7 +226,8 @@ export const OrgDetailScreen: React.FC<OrgDetailScreenProps> = ({ organization, 
                                     {formatDate(t.expiresAt)} 自動刪除
                                 </div>
                             </div>
-                            {isOrgAdmin && (
+                            <ReportButton targetKind="orgThread" targetId={t.id} profile={profile} />
+                            {(isOrgAdmin || canModerateTopic(profile, t.authorId)) && (
                                 <button type="button" style={styles.deleteBtn} onClick={() => handleDelete(t.id)}>
                                     刪除
                                 </button>

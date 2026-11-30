@@ -22,7 +22,13 @@ import type {
     OrgReply,
     ChatterTopic,
     ChatterReply,
+    ChatterBallot,
+    Report,
+    ReportTargetKind,
+    PostingRules,
 } from './types';
+import { DEFAULT_POSTING_RULES_CONTENT } from './types';
+import { shouldAutoExpire, AUTO_EXPIRE_REASON } from './autoExpire';
 
 const COLLECTIONS = {
     PROFILE: 'user-profile',
@@ -34,6 +40,9 @@ const COLLECTIONS = {
     CHATTER: 'chatter-topics',
     CHATTER_REPLIES: 'chatter-replies',
     MODERATION: 'moderation',
+    CHATTER_BALLOTS: 'chatter-ballots',
+    REPORTS: 'reports',
+    SETTINGS: 'settings',
 };
 
 const LOCAL_ID_KEY = 'voting-app-user-id';
@@ -93,7 +102,29 @@ export async function saveVoteTopic(topic: VoteTopic): Promise<void> {
 export async function listVoteTopics(): Promise<VoteTopic[]> {
     await ready();
     const snap = await getDocs(collection(db, COLLECTIONS.VOTES));
-    return snap.docs.map((d) => d.data() as VoteTopic);
+    const topics = snap.docs.map((d) => d.data() as VoteTopic);
+    return sweepAutoExpireVotes(topics);
+}
+
+// Checks every still-active vote topic against the 10-day/30-participant
+// rule and writes `removed: true` back to any that now qualify. Ballot
+// counts are fetched once per topic only when needed (topic not already
+// removed and past the 10-day mark) to avoid unnecessary reads.
+async function sweepAutoExpireVotes(topics: VoteTopic[]): Promise<VoteTopic[]> {
+    const results = await Promise.all(
+        topics.map(async (t) => {
+            if (t.removed) return t;
+            const ballots = await listBallotsForTopic(t.id);
+            const participantIds = new Set(ballots.map((b) => b.userId));
+            if (shouldAutoExpire(t.createdAt, participantIds)) {
+                const updated: VoteTopic = { ...t, removed: true, removedReason: AUTO_EXPIRE_REASON };
+                await saveVoteTopic(updated);
+                return updated;
+            }
+            return t;
+        })
+    );
+    return results;
 }
 
 export async function saveBallot(ballot: VoteBallot): Promise<void> {
@@ -141,7 +172,25 @@ export async function listOrgThreads(organizationId?: string): Promise<OrgThread
     } else {
         snap = await getDocs(collection(db, COLLECTIONS.ORG_THREADS));
     }
-    return snap.docs.map((d) => d.data() as OrgThread);
+    const threads = snap.docs.map((d) => d.data() as OrgThread);
+    return sweepAutoExpireOrgThreads(threads);
+}
+
+async function sweepAutoExpireOrgThreads(threads: OrgThread[]): Promise<OrgThread[]> {
+    const results = await Promise.all(
+        threads.map(async (t) => {
+            if (t.removed || t.deleted) return t;
+            const replies = await listOrgReplies(t.id);
+            const participantIds = new Set(replies.map((r) => r.authorId));
+            if (shouldAutoExpire(t.createdAt, participantIds)) {
+                const updated: OrgThread = { ...t, removed: true, removedReason: AUTO_EXPIRE_REASON };
+                await saveOrgThread(updated);
+                return updated;
+            }
+            return t;
+        })
+    );
+    return results;
 }
 
 export async function deleteOrgThread(threadId: string): Promise<void> {
@@ -161,6 +210,11 @@ export async function listOrgReplies(threadId: string): Promise<OrgReply[]> {
     return snap.docs.map((d) => d.data() as OrgReply);
 }
 
+export async function deleteOrgReply(replyId: string): Promise<void> {
+    await ready();
+    await deleteDoc(doc(db, COLLECTIONS.ORG_REPLIES, replyId));
+}
+
 // ---------- Chatter (七嘴八舌) ----------
 
 export async function saveChatterTopic(topic: ChatterTopic): Promise<void> {
@@ -171,7 +225,31 @@ export async function saveChatterTopic(topic: ChatterTopic): Promise<void> {
 export async function listChatterTopics(): Promise<ChatterTopic[]> {
     await ready();
     const snap = await getDocs(collection(db, COLLECTIONS.CHATTER));
-    return snap.docs.map((d) => d.data() as ChatterTopic);
+    const topics = snap.docs.map((d) => d.data() as ChatterTopic);
+    return sweepAutoExpireChatter(topics);
+}
+
+async function sweepAutoExpireChatter(topics: ChatterTopic[]): Promise<ChatterTopic[]> {
+    const results = await Promise.all(
+        topics.map(async (t) => {
+            if (t.removed) return t;
+            const [ballots, replies] = await Promise.all([
+                listChatterBallotsForTopic(t.id),
+                listChatterReplies(t.id),
+            ]);
+            const participantIds = new Set([
+                ...ballots.map((b) => b.userId),
+                ...replies.map((r) => r.authorId),
+            ]);
+            if (shouldAutoExpire(t.createdAt, participantIds)) {
+                const updated: ChatterTopic = { ...t, removed: true, removedReason: AUTO_EXPIRE_REASON };
+                await saveChatterTopic(updated);
+                return updated;
+            }
+            return t;
+        })
+    );
+    return results;
 }
 
 export async function saveChatterReply(reply: ChatterReply): Promise<void> {
@@ -184,6 +262,65 @@ export async function listChatterReplies(topicId: string): Promise<ChatterReply[
     const q = query(collection(db, COLLECTIONS.CHATTER_REPLIES), where('topicId', '==', topicId));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as ChatterReply);
+}
+
+export async function deleteChatterReply(replyId: string): Promise<void> {
+    await ready();
+    await deleteDoc(doc(db, COLLECTIONS.CHATTER_REPLIES, replyId));
+}
+
+// ---------- Chatter ballots (agree/oppose on the topic itself) ----------
+
+export async function saveChatterBallot(ballot: ChatterBallot): Promise<void> {
+    await ready();
+    await setDoc(doc(db, COLLECTIONS.CHATTER_BALLOTS, ballot.id), ballot);
+}
+
+export async function listChatterBallotsForTopic(topicId: string): Promise<ChatterBallot[]> {
+    await ready();
+    const q = query(collection(db, COLLECTIONS.CHATTER_BALLOTS), where('topicId', '==', topicId));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ChatterBallot);
+}
+
+export async function getUserChatterBallot(topicId: string, userId: string): Promise<ChatterBallot | null> {
+    await ready();
+    const snap = await getDoc(doc(db, COLLECTIONS.CHATTER_BALLOTS, `${topicId}:${userId}`));
+    return snap.exists() ? (snap.data() as ChatterBallot) : null;
+}
+
+// ---------- Reports (檢舉) ----------
+
+export async function saveReport(report: Report): Promise<void> {
+    await ready();
+    await setDoc(doc(db, COLLECTIONS.REPORTS, report.id), report);
+}
+
+export async function getUserReport(
+    targetKind: ReportTargetKind,
+    targetId: string,
+    reporterId: string
+): Promise<Report | null> {
+    await ready();
+    const snap = await getDoc(doc(db, COLLECTIONS.REPORTS, `${targetKind}:${targetId}:${reporterId}`));
+    return snap.exists() ? (snap.data() as Report) : null;
+}
+
+export async function listReportsForTarget(targetKind: ReportTargetKind, targetId: string): Promise<Report[]> {
+    await ready();
+    const q = query(
+        collection(db, COLLECTIONS.REPORTS),
+        where('targetKind', '==', targetKind),
+        where('targetId', '==', targetId)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as Report);
+}
+
+export async function listAllReports(): Promise<Report[]> {
+    await ready();
+    const snap = await getDocs(collection(db, COLLECTIONS.REPORTS));
+    return snap.docs.map((d) => d.data() as Report);
 }
 
 // ---------- Moderation ----------
@@ -212,4 +349,23 @@ export async function getModeration(userId: string): Promise<ModerationRecord | 
     await ready();
     const snap = await getDoc(doc(db, COLLECTIONS.MODERATION, userId));
     return snap.exists() ? (snap.data() as ModerationRecord) : null;
+}
+
+// ---------- Posting rules (版規) ----------
+
+const RULES_DOC_ID = 'current';
+
+export async function getPostingRules(): Promise<PostingRules> {
+    await ready();
+    const snap = await getDoc(doc(db, COLLECTIONS.SETTINGS, RULES_DOC_ID));
+    if (snap.exists()) return snap.data() as PostingRules;
+    // No rules saved yet — return the built-in default without writing it,
+    // so the first admin to open 系統設置 sees the default pre-filled and
+    // can edit/save it explicitly.
+    return { id: 'current', content: DEFAULT_POSTING_RULES_CONTENT, updatedAt: 0 };
+}
+
+export async function savePostingRules(rules: PostingRules): Promise<void> {
+    await ready();
+    await setDoc(doc(db, COLLECTIONS.SETTINGS, RULES_DOC_ID), rules);
 }

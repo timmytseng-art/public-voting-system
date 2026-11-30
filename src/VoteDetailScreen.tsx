@@ -1,16 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import type { Organization, UserProfile, VoteBallot, VoteTopic } from './types';
-import { getUserBallot, listBallotsForTopic, saveBallot, describeError } from './storage';
+import { getUserBallot, listBallotsForTopic, saveBallot, saveVoteTopic, describeError } from './storage';
 import { LoadingState, ErrorBanner } from './Common';
 import { LinkDisplay } from './LinkDisplay';
 import { ImageThumbnailWithLightbox } from './ImageLightbox';
 import { AdSlot } from './AdSlot';
+import { ReportButton } from './ReportButton';
+import { canModerateTopic } from './permissions';
 
 interface VoteDetailScreenProps {
     topic: VoteTopic;
     profile: UserProfile;
     organizations: Organization[];
     onBack: () => void;
+    onTopicUpdated?: (topic: VoteTopic) => void;
 }
 
 function formatDate(ts: number): string {
@@ -20,7 +23,7 @@ function formatDate(ts: number): string {
     ).padStart(2, '0')}`;
 }
 
-export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profile, organizations, onBack }) => {
+export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profile, organizations, onBack, onTopicUpdated }) => {
     const [ballots, setBallots] = useState<VoteBallot[]>([]);
     const [myBallot, setMyBallot] = useState<VoteBallot | null>(null);
     const [loading, setLoading] = useState(true);
@@ -28,6 +31,7 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
     const [submitting, setSubmitting] = useState(false);
     const [selectedOption, setSelectedOption] = useState<string>(topic.options[0]?.id || '');
     const [selectedStance, setSelectedStance] = useState<'agree' | 'oppose'>('agree');
+    const [withdrawing, setWithdrawing] = useState(false);
 
     const isEnded = topic.endAt <= Date.now();
     const orgName = organizations.find((o) => o.id === topic.organizationId)?.name;
@@ -80,6 +84,23 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
         }
     };
 
+    const canModerate = canModerateTopic(profile, topic.creatorId);
+
+    const handleWithdraw = async () => {
+        if (!window.confirm('確定要撤除這個投票議題嗎?撤除後所有人都看不到此議題。')) return;
+        setWithdrawing(true);
+        setError(null);
+        try {
+            const updated: VoteTopic = { ...topic, removed: true, removedReason: '發起人已撤除此議題。' };
+            await saveVoteTopic(updated);
+            onTopicUpdated?.(updated);
+        } catch (e) {
+            setError(describeError(e));
+        } finally {
+            setWithdrawing(false);
+        }
+    };
+
     const tally: Record<string, { agree: number; oppose: number }> = {};
     for (const opt of topic.options) tally[opt.id] = { agree: 0, oppose: 0 };
     for (const b of ballots) {
@@ -94,12 +115,23 @@ export const VoteDetailScreen: React.FC<VoteDetailScreenProps> = ({ topic, profi
             </button>
 
             {error && <ErrorBanner message={error} />}
+            {topic.removed && (
+                <div style={styles.removedBox}>
+                    此議題已被撤除{topic.removedReason ? `:${topic.removedReason}` : ''}
+                </div>
+            )}
 
             <div style={styles.headerRow}>
                 <span style={topic.visibility === 'public' ? styles.tagPublic : styles.tagMembers}>
                     {topic.visibility === 'public' ? '開放投票' : `僅成員可見 · ${orgName || ''}`}
                 </span>
                 <span style={isEnded ? styles.statusEnded : styles.statusActive}>{isEnded ? '已結束' : '進行中'}</span>
+                <ReportButton targetKind="vote" targetId={topic.id} profile={profile} />
+                {canModerate && !topic.removed && (
+                    <button type="button" style={styles.withdrawBtn} onClick={handleWithdraw} disabled={withdrawing}>
+                        {withdrawing ? '撤除中...' : '撤除議題'}
+                    </button>
+                )}
             </div>
 
             <h1 style={styles.title}>{topic.title}</h1>
@@ -260,6 +292,25 @@ const styles: Record<string, React.CSSProperties> = {
         borderRadius: '6px',
         backgroundColor: '#2563eb',
         color: '#fff',
+        cursor: 'pointer',
+    },
+    removedBox: {
+        backgroundColor: '#fef2f2',
+        border: '1px solid #fecaca',
+        color: '#b91c1c',
+        borderRadius: '6px',
+        padding: '10px 12px',
+        fontSize: '13px',
+        marginBottom: '14px',
+    },
+    withdrawBtn: {
+        padding: '4px 10px',
+        fontSize: '12px',
+        fontWeight: 600,
+        border: '1px solid #fecaca',
+        borderRadius: '999px',
+        backgroundColor: '#fff',
+        color: '#b91c1c',
         cursor: 'pointer',
     },
 };

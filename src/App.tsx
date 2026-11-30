@@ -19,7 +19,7 @@ import {
     getModeration,
     describeError,
 } from './storage';
-import { isGoogleSignedIn, consumeGoogleRedirectResult } from './firebase';
+import { isGoogleSignedIn, consumeGoogleRedirectResult, signInWithGoogle } from './firebase';
 import { LoginScreen } from './LoginScreen';
 import { GoogleSignInGate } from './GoogleSignInGate';
 import { NavBar } from './NavBar';
@@ -227,6 +227,29 @@ export const App = () => {
         applyGoogleIdentity(googleUid, email, pendingGoogleView);
     };
 
+    // Right-corner "Google 登入" button — a direct sign-in entry point that
+    // doesn't gate any specific feature, unlike navigate()'s redirect-to-
+    // GoogleSignInGate flow for voting/organizations. Reuses the same
+    // signInWithGoogle() + applyGoogleIdentity() pipeline; on the web
+    // redirect fallback path the identity resolves later via
+    // consumeGoogleRedirectResult(), same as everywhere else.
+    const handleNavBarGoogleSignIn = async () => {
+        try {
+            const identity = await signInWithGoogle();
+            if (identity) {
+                await applyGoogleIdentity(identity.uid, identity.email, null);
+            }
+        } catch (e) {
+            setGlobalError(describeError(e));
+        }
+    };
+
+    // After signing out from the NavBar button, re-sync local profile
+    // state so the UI reflects the fresh anonymous session immediately.
+    const handleNavBarSignedOut = async () => {
+        setProfile((p) => (p ? { ...p } : p));
+    };
+
     if (!bootstrapped) {
         return <LoadingState label="初始化中..." />;
     }
@@ -303,6 +326,9 @@ export const App = () => {
                         profile={profile}
                         organizations={organizations}
                         onBack={() => navigate('home')}
+                        onTopicUpdated={(updated) => {
+                            setVoteTopics((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+                        }}
                     />
                 );
             }
@@ -448,7 +474,13 @@ export const App = () => {
 
     return (
         <div style={{ minHeight: '100vh', backgroundColor: '#f4f5f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
-            <NavBar profile={profile} current={view} onNavigate={navigate} />
+            <NavBar
+                profile={profile}
+                current={view}
+                onNavigate={navigate}
+                onRequestGoogleSignIn={handleNavBarGoogleSignIn}
+                onSignedOut={handleNavBarSignedOut}
+            />
             {globalError && <ErrorBanner message={globalError} />}
             {renderBody()}
         </div>

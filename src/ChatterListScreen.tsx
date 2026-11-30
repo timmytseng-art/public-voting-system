@@ -4,6 +4,7 @@ import { EmptyState } from './Common';
 import { AdSlot } from './AdSlot';
 import { isCurrentlyRestricted } from './permissions';
 import { LinkOnlyField } from './AttachmentFields';
+import { RulesAgreementModal } from './RulesAgreementModal';
 
 const CATEGORIES: ChatterCategory[] = ['民生議題', '教育議題', '消費議題', '政治議題', '其它議題'];
 
@@ -64,15 +65,16 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
     });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [showRules, setShowRules] = useState(false);
 
-    const sorted = [...topics].sort((a, b) => {
+    const sorted = [...topics.filter((t) => !t.removed)].sort((a, b) => {
         if (b.participantIds.length !== a.participantIds.length) {
             return b.participantIds.length - a.participantIds.length;
         }
         return b.createdAt - a.createdAt;
     });
 
-    const handleCreate = async () => {
+    const validateAndOpenRules = () => {
         if (isCurrentlyRestricted(profile)) {
             setError('您目前僅能觀看,無法發表議題。');
             return;
@@ -90,6 +92,12 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
             setError('截止日期必須晚於現在');
             return;
         }
+        setError(null);
+        setShowRules(true);
+    };
+
+    const handleCreate = async () => {
+        const endAt = new Date(endDate).getTime();
         setBusy(true);
         setError(null);
         try {
@@ -137,10 +145,20 @@ export const ChatterListScreen: React.FC<ChatterListScreenProps> = ({
                     <label style={styles.label}>議題內容</label>
                     <textarea style={styles.textarea} rows={4} value={content} onChange={(e) => setContent(e.target.value)} placeholder="請輸入議題內容" />
                     <LinkOnlyField linkUrl={linkUrl} onLinkChange={setLinkUrl} />
-                    <button type="button" style={styles.primaryBtn} onClick={handleCreate} disabled={busy}>
+                    <div style={styles.hintText}>提醒:議題發起超過10日,若參與人數(投票+留言)未達30人,將由系統自動撤除。</div>
+                    <button type="button" style={styles.primaryBtn} onClick={validateAndOpenRules} disabled={busy}>
                         {busy ? '發佈中...' : '發佈議題'}
                     </button>
                 </div>
+            )}
+            {showRules && (
+                <RulesAgreementModal
+                    onAgree={() => {
+                        setShowRules(false);
+                        handleCreate();
+                    }}
+                    onCancel={() => setShowRules(false)}
+                />
             )}
 
             {sorted.length === 0 ? (
