@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 
 const OTHER_VALUE = '__other__';
 const OTHER_LABEL = '其他(自行輸入)';
@@ -11,21 +11,20 @@ interface DistrictSelectProps {
 }
 
 // 區/鎮選擇元件:下拉選單列出該縣市的預設清單,最後多一個「其他(自行輸入)」
-// 選項;選到它時下方才出現文字輸入框,讓使用者填入清單沒有的區/鎮/鄉/市。
-// 若目前的 value 原本就不在 options 清單裡(例如之前已經自行輸入過的值),
-// 一開啟就直接顯示輸入框並帶入該值,而不是把使用者填過的資料悄悄蓋掉。
+// 選項;選到它(或目前的值本來就不在清單裡,例如之前已自行輸入過)時,下方
+// 會多出一個文字輸入框,讓使用者填入清單沒有的區/鎮/鄉/市。
+//
+// 刻意不用 useEffect 判斷「是否要顯示輸入框」——是否顯示輸入框直接從目前
+// render 的 props (options/value) 當下算出,而不是存成一份獨立 state 再
+// 靠 effect 同步,這樣在 city 切換、value 還沒跟上的那一次 render 裡也不會
+// 選單空白或判斷落後一輪。
 export const DistrictSelect: React.FC<DistrictSelectProps> = ({ options, value, onChange, style }) => {
-    const presetMatches = options.includes(value);
-    const [showCustomInput, setShowCustomInput] = useState(!presetMatches && !!value);
+    // 使用者在下拉選單主動點選「其他(自行輸入)」後,強制保持輸入框模式,
+    // 即使那一刻 value 還是空字串(不在 options 裡,但也不代表要跳回清單)。
+    const [forcedCustom, setForcedCustom] = useState(false);
 
-    // When the city (and therefore `options`) changes from the parent,
-    // re-evaluate whether the current value is still one of the presets.
-    useEffect(() => {
-        setShowCustomInput(!options.includes(value) && !!value);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [options]);
-
-    const selectValue = showCustomInput ? OTHER_VALUE : value;
+    const isCustom = forcedCustom || (!!value && !options.includes(value));
+    const selectValue = isCustom ? OTHER_VALUE : value || options[0] || '';
 
     return (
         <div style={styles.wrap}>
@@ -35,10 +34,10 @@ export const DistrictSelect: React.FC<DistrictSelectProps> = ({ options, value, 
                 onChange={(e) => {
                     const v = e.target.value;
                     if (v === OTHER_VALUE) {
-                        setShowCustomInput(true);
+                        setForcedCustom(true);
                         onChange('');
                     } else {
-                        setShowCustomInput(false);
+                        setForcedCustom(false);
                         onChange(v);
                     }
                 }}
@@ -50,7 +49,7 @@ export const DistrictSelect: React.FC<DistrictSelectProps> = ({ options, value, 
                 ))}
                 <option value={OTHER_VALUE}>{OTHER_LABEL}</option>
             </select>
-            {showCustomInput && (
+            {isCustom && (
                 <input
                     style={{ ...style, marginTop: '6px' }}
                     value={value}
