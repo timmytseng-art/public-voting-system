@@ -54,9 +54,23 @@ jobs:
       # Runs AFTER `cap add android` (which always resets android/ to its
       # bare-template icons) and BEFORE the build, so the custom icon is
       # always what actually ships, on every run.
+           # Generates every Android icon density (mipmap-mdpi through
+      # -xxxhdpi, both the legacy square ic_launcher and the Android 8+
+      # adaptive icon foreground/background/round variants) from the
+      # three source images committed under resources/. @capacitor/assets'
+      # "Custom Mode" detects these by FILE NAME inside resources/ (or
+      # assets/) — there is no CLI flag to point at arbitrary paths like
+      # --iconBackgroundSource/--iconSource (those don't exist and fail
+      # with "unknown option"). The required names are exactly:
+      #   resources/icon-only.png        - legacy square icon fallback
+      #   resources/icon-foreground.png  - content pre-shrunk to fit the
+      #                                    adaptive-icon safe zone so no
+      #                                    launcher mask clips it
+      #   resources/icon-background.png  - solid plate color sampled from
+      #                                    the artwork
       - name: Apply custom app icon
         run: |
-          npx @capacitor/assets generate --android             --iconBackgroundSource resources/icon-background.png             --iconSource resources/icon-foreground.png
+          npx @capacitor/assets generate --android
           echo "----- Generated icon files -----"
           find android/app/src/main/res -iname "ic_launcher*" | sort
 
